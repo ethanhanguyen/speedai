@@ -9,5 +9,19 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@dbos-inc/dbos-sdk": "^5.7.0",
+    "@speedai/audit": "workspace:*",
+    "@speedai/config": "workspace:*",
+    "ai": "^7.0.187",
+    "postgres": "^3.4.10",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "embedded-postgres": "17.12.0-beta.19",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
   }
 }

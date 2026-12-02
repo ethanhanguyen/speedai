@@ -61,6 +61,37 @@ function recordChanges(patch: Record<string, unknown> | undefined, layer: Layer,
   }
 }
 
+/**
+ * The runtime section is two levels deep (section.group.key), so an override may
+ * carry a single knob (e.g. runtime.retry.maxAttempts) without re-declaring the
+ * group. Merge per group (workflow wins over workspace) and record which layer
+ * supplied each explicitly-set knob.
+ */
+function mergeRuntime(
+  workspace: SettingsOverrides["runtime"] | undefined,
+  workflow: SettingsOverrides["runtime"] | undefined,
+  changes: ConfigChange[],
+): { [group: string]: Record<string, unknown> } {
+  const merged: { [group: string]: Record<string, unknown> } = {};
+  for (const layerPatch of [workspace, workflow] as const) {
+    if (!layerPatch) {
+      continue;
+    }
+    for (const [group, groupPatch] of Object.entries(layerPatch)) {
+      if (!groupPatch) {
+        continue;
+      }
+      merged[group] = { ...merged[group], ...groupPatch };
+      for (const [key, value] of Object.entries(groupPatch)) {
+        if (value !== undefined) {
+          changes.push({ path: `runtime.${group}.${key}`, layer: layerPatch === workspace ? "workspace" : "workflow" });
+        }
+      }
+    }
+  }
+  return merged;
+}
+
 export function loadSettings(scope: LoadScope = {}): LoadedSettings {
   const env = scope.env ?? process.env;
   const changes: ConfigChange[] = [];
@@ -79,10 +110,15 @@ export function loadSettings(scope: LoadScope = {}): LoadedSettings {
   recordChanges(workflow?.log, "workflow", changes, "log");
   recordChanges(workflow?.audit, "workflow", changes, "audit");
 
+  const secrets = loadSecrets(env);
   const candidate = {
-    db: { url: loadSecrets(env)["db.url"] ?? "" },
+    db: {
+      url: secrets["db.url"] ?? "",
+      dbosSystemUrl: secrets["db.dbosSystemUrl"] ?? "",
+    },
     log,
     audit,
+    runtime: mergeRuntime(workspace?.runtime, workflow?.runtime, changes),
   };
 
   const result = SettingsSchema.safeParse(candidate);

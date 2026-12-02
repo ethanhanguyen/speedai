@@ -7,8 +7,13 @@ import type { AuditEventInput } from "./registry.ts";
 import type { AuditTestDb } from "./testing.ts";
 import { createAuditTestDb } from "./testing.ts";
 
-// Settings the way a caller composes them: DSN from env (secret), knobs from defaults.
-const settings = loadSettings({ env: { SPEEDAI_DATABASE_URL: "postgres://unused-in-tests" } }).settings;
+// Settings the way a caller composes them: DSNs from env (secrets), knobs from defaults.
+const settings = loadSettings({
+  env: {
+    SPEEDAI_DATABASE_URL: "postgres://unused-in-tests",
+    SPEEDAI_DBOS_SYSTEM_URL: "postgres://unused-in-tests",
+  },
+}).settings;
 const knobs = auditKnobs(settings);
 
 const WS = "ws-roundtrip";
