@@ -6,7 +6,7 @@
 //     non-generated column must be covered by the writer (the reader selects all
 //     declared columns by construction).
 import type { Sql } from "postgres";
-import { EVENT_COLUMNS, EVENT_FIELD_COLUMNS, GENERATED_EVENT_COLUMNS } from "./columns.ts";
+import { EVENT_COLUMNS, GENERATED_EVENT_COLUMNS } from "./columns.ts";
 import { EVENT_REGISTRY } from "./registry.ts";
 import { writerColumns } from "./writer.ts";
 
@@ -15,6 +15,32 @@ export type WiringErrorCode = "orphan-event" | "invalid-surface" | "schema-drift
 export interface WiringError {
   code: WiringErrorCode;
   message: string;
+}
+
+/**
+ * One DB table under invariant-1 column coverage. `columns` is the declared set the
+ * check introspects against (schema drift both ways); every column not in
+ * `generatedColumns` must be written by `writerColumns` (no column that is never
+ * read or written). The audit package declares its own table; later packages pass
+ * theirs in — one engine, many tables.
+ */
+export interface TableSpec {
+  schema: string;
+  table: string;
+  columns: readonly string[];
+  writerColumns: readonly string[];
+  generatedColumns?: readonly string[];
+}
+
+/** The audit_events table as declared by this package (single source: columns.ts). */
+export function auditEventsTableSpec(): TableSpec {
+  return {
+    schema: "audit",
+    table: "audit_events",
+    columns: EVENT_COLUMNS,
+    writerColumns: writerColumns(),
+    generatedColumns: GENERATED_EVENT_COLUMNS,
+  };
 }
 
 export interface RegistryUnderTest {
@@ -46,34 +72,36 @@ export function checkRegistry(registry: RegistryUnderTest): WiringError[] {
   return errors;
 }
 
-export async function checkSchema(sql: Sql): Promise<WiringError[]> {
+export async function checkSchema(sql: Sql, tables: readonly TableSpec[] = [auditEventsTableSpec()]): Promise<WiringError[]> {
   const errors: WiringError[] = [];
 
-  const columns = await sql`
-    SELECT column_name
-    FROM information_schema.columns
-    WHERE table_schema = 'audit' AND table_name = 'audit_events'
-    ORDER BY ordinal_position
-  `;
-  const dbColumns = new Set(columns.map((row) => String(row.column_name)));
+  for (const spec of tables) {
+    const qualified = `${spec.schema}.${spec.table}`;
+    const columns = await sql`
+      SELECT column_name
+      FROM information_schema.columns
+      WHERE table_schema = ${spec.schema} AND table_name = ${spec.table}
+      ORDER BY ordinal_position
+    `;
+    const dbColumns = new Set(columns.map((row) => String(row.column_name)));
 
-  for (const column of EVENT_COLUMNS) {
-    if (!dbColumns.has(column)) {
-      errors.push({ code: "schema-drift", message: `column "${column}" is declared in EVENT_COLUMNS but missing from audit.audit_events — migration drift.` });
+    for (const column of spec.columns) {
+      if (!dbColumns.has(column)) {
+        errors.push({ code: "schema-drift", message: `column "${qualified}.${column}" is declared but missing from ${qualified} — migration drift.` });
+      }
     }
-  }
-  for (const column of dbColumns) {
-    if (!EVENT_COLUMNS.includes(column)) {
-      errors.push({ code: "schema-drift", message: `column "${column}" exists in audit.audit_events but is not declared in EVENT_COLUMNS — no column that is never read or written (invariant 1).` });
+    for (const column of dbColumns) {
+      if (!spec.columns.includes(column)) {
+        errors.push({ code: "schema-drift", message: `column "${qualified}.${column}" exists in ${qualified} but is not declared — no column that is never read or written (invariant 1).` });
+      }
     }
-  }
 
-  // Writer coverage: every declared, non-generated column must be written by the writer.
-  const generated = new Set<string>(GENERATED_EVENT_COLUMNS);
-  const written = new Set(writerColumns());
-  for (const column of Object.values(EVENT_FIELD_COLUMNS)) {
-    if (!generated.has(column) && !written.has(column)) {
-      errors.push({ code: "uncovered-column", message: `column "${column}" is neither written by the writer nor DB-generated — no column that is never read or written (invariant 1).` });
+    // Writer coverage: every declared, non-generated column must be written by the writer.
+    const generated = new Set<string>(spec.generatedColumns ?? []);
+    for (const column of spec.columns) {
+      if (!generated.has(column) && !spec.writerColumns.includes(column)) {
+        errors.push({ code: "uncovered-column", message: `column "${qualified}.${column}" is neither written by the writer nor DB-generated — no column that is never read or written (invariant 1).` });
+      }
     }
   }
 
@@ -81,6 +109,10 @@ export async function checkSchema(sql: Sql): Promise<WiringError[]> {
 }
 
 /** Full check against a live database. Returns all errors; empty = green. */
-export async function runWiringChecks(sql: Sql, registry: RegistryUnderTest = EVENT_REGISTRY): Promise<WiringError[]> {
-  return [...checkRegistry(registry), ...(await checkSchema(sql))];
+export async function runWiringChecks(
+  sql: Sql,
+  registry: RegistryUnderTest = EVENT_REGISTRY,
+  tables: readonly TableSpec[] = [auditEventsTableSpec()],
+): Promise<WiringError[]> {
+  return [...checkRegistry(registry), ...(await checkSchema(sql, tables))];
 }
