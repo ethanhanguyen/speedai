@@ -1,0 +1,5 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "ignore": [],
+  "include": ["exports", "types", "dependencies", "unlisted", "binaries", "duplicates"]
+}
