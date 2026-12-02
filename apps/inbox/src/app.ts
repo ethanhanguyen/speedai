@@ -1,7 +1,24 @@
-// The inbox reference app (M1c): wires the mock email adapter, the triage and
-// digest workflows, and the durable runtime into one deployable unit. Every knob
-// comes from the loaded settings — nothing is hardcoded at this layer.
-import type { ConfigChange, Settings } from "@speedai/config";
+// The inbox reference app (M1c + M2a): wires the mock email adapter, the triage
+// and digest workflows, the approval gateway, and the delivery channels into one
+// deployable unit. Every knob comes from the loaded settings — nothing is
+// hardcoded at this layer.
+import {
+  createApprovalGateway,
+  createConsoleInboxChannel,
+  createDelivery,
+  createEmailChannel,
+  createHttpHumanLayerClient,
+  createHumanLayerChannel,
+  createLogMailTransport,
+  migrateApproval,
+  ownerNotifierFromDelivery,
+  processApprovalReply,
+  type ApprovalGateway,
+  type DeliveryChannel,
+  type MailTransport,
+} from "@speedai/approval";
+import type { ApprovalChannel, ConfigChange, Settings } from "@speedai/config";
+import { createLogger } from "@speedai/config";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
 import { createRuntime, type Runtime, type TaskRunner } from "@speedai/runtime";
 import type { Sql } from "postgres";
@@ -20,23 +37,68 @@ export interface InboxAppOptions {
   adapter: EmailAdapter;
   /** Language model for the LLM classification path (mock in CI, provider in dev). */
   model?: LanguageModelV4;
+  /**
+   * Outbound mail transport for approval-gated replies (log transport by default;
+   * a recording/file transport in tests; the production transport lands in M4).
+   */
+  approvalMailTransport?: MailTransport;
 }
 
 export interface InboxApp {
   runtime: Runtime;
   config: InboxConfig;
+  /** Start the runtime and the approval-reply poller (email channel receive path). */
+  start(): Promise<void>;
+  stop(): Promise<void>;
   /** Submit every message currently in the configured folder as a triage task. */
   ingestInbox(): Promise<string[]>;
   /** Submit one digest run (the schedule trigger owns this in production). */
   triggerDigest(): Promise<string>;
+  /** Process pending approval-reply emails once; returns applied decisions. */
+  processApprovalReplies(): Promise<number>;
+}
+
+/** One channel implementation per enabled channel — a missing one fails loudly. */
+function buildChannels(deps: { settings: Settings; sql: Sql; transport: MailTransport }): DeliveryChannel[] {
+  const channels: DeliveryChannel[] = [];
+  for (const name of deps.settings.approval.enabledChannels as readonly ApprovalChannel[]) {
+    switch (name) {
+      case "console":
+        channels.push(createConsoleInboxChannel({ sql: deps.sql }));
+        break;
+      case "email": {
+        const email = deps.settings.approval.email;
+        if (email === undefined) {
+          throw new Error("inbox: the email delivery channel is enabled but settings.approval.email is missing — fix the config");
+        }
+        channels.push(createEmailChannel({ transport: deps.transport, ownerAddress: email.ownerAddress, replyFolder: email.replyFolder }));
+        break;
+      }
+      case "humanlayer": {
+        const humanlayer = deps.settings.approval.humanlayer;
+        const apiKey = deps.settings.approval.humanlayerApiKey;
+        if (humanlayer === undefined || apiKey === undefined) {
+          throw new Error("inbox: the humanlayer channel is enabled but settings.approval.humanlayer / SPEEDAI_HUMANLAYER_API_KEY are missing — fix the config");
+        }
+        channels.push(createHumanLayerChannel({ client: createHttpHumanLayerClient({ baseUrl: humanlayer.baseUrl, apiKey }) }));
+        break;
+      }
+    }
+  }
+  return channels;
 }
 
 export function createInboxApp(options: InboxAppOptions): InboxApp {
   const config = loadInboxConfig(options.settings);
   const { workspaceId, folder, runHistoryDir } = config;
 
-  const triage = createTriageWorkflow({ adapter: options.adapter, settings: options.settings, config });
-  const digest = createDigestWorkflow({ settings: options.settings, sql: options.sql, config });
+  const transport = options.approvalMailTransport ?? createLogMailTransport(options.settings);
+  const delivery = createDelivery({ settings: options.settings, channels: buildChannels({ settings: options.settings, sql: options.sql, transport }) });
+  const gateway: ApprovalGateway = createApprovalGateway({ settings: options.settings, sql: options.sql, delivery });
+  const hostLog = createLogger(options.settings, { workspaceId });
+
+  const triage = createTriageWorkflow({ adapter: options.adapter, settings: options.settings, config, transport });
+  const digest = createDigestWorkflow({ settings: options.settings, sql: options.sql, config, delivery });
 
   const runner: TaskRunner = createInboxRunner({
     settings: options.settings,
@@ -49,15 +111,63 @@ export function createInboxApp(options: InboxAppOptions): InboxApp {
   const runtime = createRuntime({
     settings: options.settings,
     sql: options.sql,
-    ...(options.migrationSql !== undefined ? { migrationSql: options.migrationSql } : {}),
     runner,
+    gate: gateway,
+    notifier: ownerNotifierFromDelivery(delivery),
+    ...(options.migrationSql !== undefined ? { migrationSql: options.migrationSql } : {}),
     ...(options.model !== undefined ? { model: options.model } : {}),
     ...(options.changes !== undefined ? { configChanges: options.changes } : {}),
   });
 
-  return {
+  const repliedTo = new Set<string>();
+  let replyPoller: ReturnType<typeof setInterval> | null = null;
+
+  const processApprovalReplies = async (): Promise<number> => {
+    const replyFolder = options.settings.approval.email?.replyFolder;
+    if (replyFolder === undefined) {
+      return 0; // email channel disabled — no reply folder to watch
+    }
+    const messages = await options.adapter.list(replyFolder);
+    let applied = 0;
+    for (const message of messages) {
+      if (repliedTo.has(message.id)) {
+        continue;
+      }
+      repliedTo.add(message.id);
+      const result = await processApprovalReply({ gateway, log: hostLog }, message);
+      if (result.applied) {
+        applied += 1;
+      }
+    }
+    return applied;
+  };
+
+  const app: InboxApp = {
     runtime,
     config,
+    async start() {
+      if (options.migrationSql !== undefined) {
+        await migrateApproval(options.migrationSql);
+      }
+      await runtime.start();
+      // The email channel's receive path: approval replies are polled from the
+      // reply folder on the configured interval (production connect pushes; the
+      // mock adapter is polled).
+      replyPoller = setInterval(() => {
+        void processApprovalReplies().catch((err: unknown) => {
+          hostLog.error({ err }, "approval reply poll failed — retrying next interval");
+        });
+      }, options.settings.approval.pollIntervalMs);
+      hostLog.info({ workspaceId }, "inbox app started");
+    },
+    async stop() {
+      if (replyPoller !== null) {
+        clearInterval(replyPoller);
+        replyPoller = null;
+      }
+      await runtime.stop();
+      hostLog.info({ workspaceId }, "inbox app stopped");
+    },
     async ingestInbox() {
       const messages = await options.adapter.list(folder);
       if (messages.length === 0) {
@@ -84,5 +194,7 @@ export function createInboxApp(options: InboxAppOptions): InboxApp {
       });
       return taskId;
     },
+    processApprovalReplies,
   };
+  return app;
 }

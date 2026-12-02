@@ -48,17 +48,24 @@ describe("triage with the LLM classifier enabled (mock model)", () => {
           queue: { pollIntervalMs: 25 },
         },
         workflow: { inbox: { llmClassification: true, runHistoryDir: historyDir } },
+        approval: {
+          pollIntervalMs: 25,
+          enabledChannels: ["email"],
+          email: { ownerAddress: "owner@example.test", replyFolder: "Approvals" },
+          roles: { owner: ["owner@example.test"] },
+        },
       },
     });
     const model = new MockLanguageModelV4({ modelId: "mock-model", doGenerate: textResult("action-needed") });
+    const adapter = new MockEmailAdapter(seedInbox());
     const app = createInboxApp({
       settings,
       sql: db.appSql,
       migrationSql: db.adminSql,
-      adapter: new MockEmailAdapter(seedInbox()),
+      adapter,
       model,
     });
-    await app.runtime.start();
+    await app.start();
 
     // em-009 is the deliberately inconclusive fixture — only it should reach the model.
     const { taskId } = await app.runtime.intake.submit({
@@ -67,6 +74,29 @@ describe("triage with the LLM classifier enabled (mock model)", () => {
       title: "email: Quarterly planning thoughts",
       payload: { workflow: "inbox-triage", emailId: "em-009" },
     });
+    // The LLM classifies it action-needed → the drafted reply parks on approval.
+    // The model.call and outputs land in the log; the run completes after the
+    // owner's email decision.
+    const approvalDeadline = Date.now() + 30_000;
+    let approvalId: string | undefined;
+    for (;;) {
+      const rows = await db.appSql`SELECT id FROM approval.requests WHERE workspace_id = ${app.config.workspaceId} AND status = 'pending' LIMIT 1`;
+      approvalId = rows[0] === undefined ? undefined : String((rows[0] as unknown as { id: string }).id);
+      if (approvalId !== undefined || Date.now() > approvalDeadline) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(approvalId).toMatch(/^apr_[0-9a-f]{64}$/);
+    adapter.add({
+      id: "reply-llm-1",
+      from: "owner@example.test",
+      subject: `Re: [approval:${approvalId}] send-reply`,
+      body: "approve\n",
+      receivedAt: new Date().toISOString(),
+      folder: settings.approval.email?.replyFolder ?? "Approvals",
+    });
+    await app.processApprovalReplies();
     await waitForTaskStatus(db.appSql, taskId, "completed", 30_000);
 
     const events = (await readEvents(db.appSql, {
@@ -83,6 +113,6 @@ describe("triage with the LLM classifier enabled (mock model)", () => {
     const outputs = (outputsStep?.payload as { result?: { classification?: { label: string; by: string } } }).result;
     expect(outputs?.classification).toEqual({ label: "action-needed", reason: "LLM classifier", by: "llm" });
 
-    await app.runtime.stop();
+    await app.stop();
   }, 120_000);
 });

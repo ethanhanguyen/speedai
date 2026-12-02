@@ -180,6 +180,34 @@ export function createLogMailTransport(settings: Settings): MailTransport {
   };
 }
 
+/** Structural subset of the runtime's OwnerNotice — no runtime import needed. */
+export interface OwnerNoticeLike {
+  workspaceId: string;
+  taskId: string;
+  runId: string;
+  reason: string;
+  attempt: number;
+}
+
+/**
+ * Adapter: the delivery layer doubles as the runtime's owner notifier, so
+ * escalations flow through the same configured channels as approvals and digests.
+ */
+export function ownerNotifierFromDelivery(delivery: Delivery): { notify(notice: OwnerNoticeLike): Promise<{ channels: string[] }> } {
+  return {
+    async notify(notice) {
+      const result = await delivery.send({
+        kind: "escalation",
+        workspaceId: notice.workspaceId,
+        taskId: notice.taskId,
+        runId: notice.runId,
+        reason: notice.reason,
+      });
+      return { channels: result.channels };
+    },
+  };
+}
+
 /** HumanLayer client seam — an HTTP implementation ships below; tests inject fakes. */
 export interface HumanLayerClient {
   deliver(message: DeliveryMessage): Promise<void>;

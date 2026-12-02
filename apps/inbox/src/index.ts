@@ -7,6 +7,6 @@ export { createInboxRunner, type InboxWorkflows } from "./dispatch.ts";
 export { MockEmailAdapter } from "./mockEmailAdapter.ts";
 export { seedInbox } from "./fixtures.ts";
 export type { EmailAdapter, EmailMessage } from "./email.ts";
-export { createTriageWorkflow, ClassificationSchema, EmailRefSchema, parseLabel, type Classification, type EmailRef, type TriageState } from "./triage.ts";
+export { createTriageWorkflow, ClassificationSchema, EmailRefSchema, parseLabel, ReplyDraftSchema, type Classification, type EmailRef, type ReplyDraft, type TriageState } from "./triage.ts";
 export { createDigestWorkflow, DigestCountsSchema, type DigestCounts, type DigestState } from "./digest.ts";
 export { buildRunHistory, RunHistorySchema, writeRunHistory, type RunHistory } from "./runHistory.ts";

@@ -38,8 +38,10 @@ const workflow = defineWorkflow<StateType, ConfigType>({
   inside the checkpoint, so a resumed run continues with the recorded merge.
 - **A closed tool surface.** Steps can only call tools declared in `tools`. An undeclared
   tool call throws and fails the run loudly. Declared tools carry a `riskLevel` and an
-  `approvalPolicy` (`"required"` consults the approval gate — a stub until M2a; `"auto"`
-  logs the policy-driven bypass). Consequential tools run under idempotency keys.
+  `approvalPolicy` — enforced at definition time: a `consequential` tool must be
+  `"required"` (the approval gateway parks the run until a human decides; the run
+  resumes after a crash on the same decision), and read/write tools must not be gated.
+  Consequential tools run under idempotency keys.
 - **Validated outputs.** After the last step, a reserved `outputs` checkpoint validates
   the final state against your output schemas. The validated outputs are in the audit
   log — run histories and console views reconstruct them from there.

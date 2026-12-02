@@ -13,7 +13,7 @@
     "typecheck": "pnpm -r run typecheck",
     "test": "vitest run",
     "dev:inbox": "pnpm --filter @speedai-apps/inbox dev",
-    "check:wiring": "vitest run packages/audit/src/wiring.check.test.ts packages/runtime/src/wiring.check.test.ts",
+    "check:wiring": "vitest run packages/audit/src/wiring.check.test.ts packages/runtime/src/wiring.check.test.ts packages/approval/src/wiring.check.test.ts",
     "check:dead": "node scripts/check-stub.mjs dead",
     "check:surface": "node scripts/check-stub.mjs surface",
     "check:config": "node scripts/check-stub.mjs config",

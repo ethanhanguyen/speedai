@@ -57,6 +57,7 @@ export default tseslint.config(
       "packages/audit/src/testing.ts",
       "packages/runtime/src/testing.ts",
       "packages/runtime/test/**",
+      "apps/inbox/test/**",
     ],
     rules: {
       "no-magic-numbers": "off",
@@ -90,7 +91,7 @@ export default tseslint.config(
     // and test fixtures bootstrap their own environment (spawning workers, harness
     // DSNs); production code paths may not.
     files: ["{packages,apps,workflows}/**/*.ts"],
-    ignores: ["packages/config/**/*.ts", "**/*.test.ts", "packages/runtime/test/**"],
+    ignores: ["packages/config/**/*.ts", "**/*.test.ts", "packages/runtime/test/**", "apps/inbox/test/**"],
     rules: {
       "no-restricted-syntax": [
         "error",

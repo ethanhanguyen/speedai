@@ -67,13 +67,32 @@ happens after M2, the repo still stands (SDK slice + reference app + console).
   knip · check:wiring · check:silence all green; `pnpm dev:inbox` processes the seeded
   inbox end-to-end with zero external calls.
 
-## M2 — Approval + console v1 · *weeks 6–9* · **STATUS: current**
+## M2 — Approval + console v1 · *weeks 6–9* · **STATUS: M2a done ✅ · M2b next**
 
 - `approval`: persistent queue, email/Slack delivery, decision audit
 - `console` v1: simple mode (queue, approvals, digest) + power mode (run history, replay)
 - Reference app runs end-to-end: real email in → categorized, drafted, approval-gated, sent
 - **Verify:** approve from email in a fresh process after worker restart; owner with zero
   context completes an approval unaided
+- ✅ Done (M2a exec): `packages/approval` — persistent approval queue (`approval.requests`,
+  replay-stable ids derived from run+tool+args so a DBOS step replay re-enters the SAME
+  pending approval), append-only decision records (`approval.decisions`, INSERT/SELECT
+  permission only) with actor/timestamp/channel/edited-args + the audited `approval.decision`
+  event (channel added to the payload), SLA escalation chains walked tier-by-tier inside
+  the waiting step (`escalation.raised` per breach; chain exhausted → runtime escalation
+  closes the run), delivery layer (console queue + email transport seam + HumanLayer
+  HTTP client; channels enabled per workspace via `settings.approval.enabledChannels`),
+  actor authorization against configured roles, and the protection hook `readDecision()`
+  for M3. `packages/runtime`: the gate seam is live — modify decisions carry schema-validated
+  edited args through the tool path; the auto-approve stub is deleted (an unconfigured
+  gate fails consequential calls loudly); `defineWorkflow` now mechanically enforces
+  consequential ⟺ approvalPolicy "required". `apps/inbox`: send-reply is approval-gated
+  (deterministic draft; categorization stays autonomous), digest delivery wired through
+  the channels, owner replies processed from the email reply folder on the configured
+  poll interval. Gates: lint · typecheck · 56 tests · knip · check:wiring (incl. approval
+  tables) · check:silence green. Restart-resume gate: request → SIGKILL mid-approval →
+  fresh process → owner approves via email → run resumes and completes with the decision
+  audited — 5× zero flakes. Zero-context owner test recorded in the task report.
 
 ## M3 — Quality + cost · *weeks 10–13*
 

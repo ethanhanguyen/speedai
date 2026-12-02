@@ -1,10 +1,11 @@
-// Daily digest workflow (M1c stub): aggregates the period's task activity from
-// the audit log (never re-derives state — invariant 2) and emits digest.emitted
-// through the audited tool path. Delivery to the owner lands in M2a; the event
-// is the contract M2a's delivery channels and M2b's digest view consume.
+// Daily digest workflow (M1c stub → M2a delivery): aggregates the period's task
+// activity from the audit log (never re-derives state — invariant 2) and emits
+// digest.emitted through the audited tool path, then hands the digest to the
+// delivery channels (console/email/humanlayer per config).
 import { readEvents, type AuditEventInput } from "@speedai/audit";
 import { createLogger, type Settings } from "@speedai/config";
 import { defineWorkflow, emitEvent, scheduleTrigger, type ToolSpec, type Workflow, type WorkflowStep } from "@speedai/runtime";
+import type { Delivery } from "@speedai/approval";
 import type { Sql } from "postgres";
 import { z } from "zod";
 import { InboxConfigSchema, type InboxConfig } from "./config.ts";
@@ -30,7 +31,7 @@ type EmitDigestArgs = DigestCounts;
  * riskLevel "write": it changes observable state (an event exists) but needs no
  * human approval — the digest is a report, not a side effect on the world.
  */
-function createEmitDigestTool(deps: { settings: Settings; sql: Sql }): ToolSpec<EmitDigestArgs, { emitted: true }> {
+function createEmitDigestTool(deps: { settings: Settings; sql: Sql; delivery: Delivery }): ToolSpec<EmitDigestArgs, { emitted: true }> {
   return {
     tool: "emit-digest",
     riskLevel: "write",
@@ -46,14 +47,23 @@ function createEmitDigestTool(deps: { settings: Settings; sql: Sql }): ToolSpec<
         payload: counts,
       };
       await emitEvent(deps.sql, deps.settings.audit.insertBatchSize, log, input);
-      log.info({ periodStart: counts.periodStart, tasksProcessed: counts.tasksProcessed }, "digest: event emitted (delivery lands in M2a)");
+      const sent = await deps.delivery.send({
+        kind: "digest",
+        workspaceId: bindings.workspaceId,
+        periodStart: counts.periodStart,
+        periodEnd: counts.periodEnd,
+        tasksProcessed: counts.tasksProcessed,
+        completed: counts.completed,
+        escalated: counts.escalated,
+      });
+      log.info({ periodStart: counts.periodStart, tasksProcessed: counts.tasksProcessed, delivered: sent.channels }, "digest: event emitted and delivered to owner channels");
       return { emitted: true };
     },
   };
 }
 
-export function createDigestWorkflow(deps: { settings: Settings; sql: Sql; config: InboxConfig }): Workflow<InboxConfig> {
-  const emitDigest = createEmitDigestTool({ settings: deps.settings, sql: deps.sql });
+export function createDigestWorkflow(deps: { settings: Settings; sql: Sql; config: InboxConfig; delivery: Delivery }): Workflow<InboxConfig> {
+  const emitDigest = createEmitDigestTool({ settings: deps.settings, sql: deps.sql, delivery: deps.delivery });
   const msPerHour = 3_600_000;
 
   const collect: WorkflowStep<DigestState, InboxConfig> = {

@@ -1,6 +1,7 @@
 // Mock email adapter (M1c): serves the seeded fixtures. The future harness seed
 // and the dev demo read the same data; packages/connect (M4) swaps in IMAP/Graph
-// behind the same EmailAdapter interface.
+// behind the same EmailAdapter interface. add() lets the dev demo and tests play
+// the owner: approval replies land in the reply folder exactly as real mail would.
 import type { EmailAdapter, EmailMessage } from "./email.ts";
 import { seedInbox } from "./fixtures.ts";
 
@@ -17,5 +18,10 @@ export class MockEmailAdapter implements EmailAdapter {
 
   async get(id: string): Promise<EmailMessage | null> {
     return this.messages.get(id) ?? null;
+  }
+
+  /** Deliver a message into the adapter (simulates mail arriving). */
+  add(message: EmailMessage): void {
+    this.messages.set(message.id, message);
   }
 }

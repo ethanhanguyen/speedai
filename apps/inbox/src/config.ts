@@ -36,6 +36,11 @@ export const InboxConfigSchema = z.object({
     .default({ rate: 0, min: 0, window: "24h" }),
   /** Path of the seeded scenario cases the harness will run (M3). */
   scenariosDir: z.string().min(1).default("./scenarios"),
+  /** Body of the deterministic reply draft the send-reply tool sends for approval. */
+  replyTemplate: z
+    .string()
+    .min(1)
+    .default("Thanks for your email — this has been received and is being handled. You will hear back shortly."),
   /** Daily digest schedule and window (delivery lands in M2a). */
   digest: z
     .object({

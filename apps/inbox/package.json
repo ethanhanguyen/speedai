@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@ai-sdk/provider": "4.0.40",
+    "@speedai/approval": "workspace:*",
     "@speedai/audit": "workspace:*",
     "@speedai/config": "workspace:*",
     "@speedai/runtime": "workspace:*",

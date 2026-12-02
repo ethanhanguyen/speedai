@@ -1,9 +1,11 @@
-// The inbox triage workflow (M1c): the vertical slice that proves the spine.
-// Deterministic rules classify first; the LLM classifier runs only on what the
-// rules could not decide, and only when config enables it (mock model in CI,
-// a real provider in dev — both zero-cost by construction when mocked).
+// The inbox triage workflow (M1c + M2a): deterministic rules classify first; the
+// LLM classifier runs only on what the rules could not decide, and only when config
+// enables it (mock model in CI, a real provider in dev — both zero-cost by
+// construction when mocked). Action-needed emails get a drafted reply that goes
+// through the approval gateway — internal categorization stays autonomous.
 import { createLogger, type Logger, type Settings } from "@speedai/config";
-import { defineWorkflow, emailInbound, manualTrigger, type Workflow, type WorkflowStep } from "@speedai/runtime";
+import { defineWorkflow, emailInbound, manualTrigger, type ToolSpec, type Workflow, type WorkflowStep } from "@speedai/runtime";
+import type { MailTransport } from "@speedai/approval";
 import { z } from "zod";
 import { classifyByRules } from "./classify.ts";
 import { InboxConfigSchema, TriageLabelSchema, type InboxConfig, type TriageLabel } from "./config.ts";
@@ -28,7 +30,16 @@ export type Classification = z.infer<typeof ClassificationSchema>;
 export interface TriageState {
   email: EmailRef;
   classification: Classification;
+  /** The approval-gated reply, present only when the classification was action-needed. */
+  reply?: ReplyDraft;
 }
+
+export const ReplyDraftSchema = z.object({
+  to: z.string().min(1),
+  subject: z.string().min(1),
+  body: z.string().min(1),
+});
+export type ReplyDraft = z.infer<typeof ReplyDraftSchema>;
 
 const CLASSIFIER_INSTRUCTIONS =
   "You classify business emails into exactly one of: action-needed, fyi, noise, urgent. " +
@@ -56,8 +67,32 @@ export function parseLabel(response: string): TriageLabel | null {
   return best?.label ?? null;
 }
 
-export function createTriageWorkflow(deps: { adapter: EmailAdapter; settings: Settings; config: InboxConfig }): Workflow<InboxConfig> {
+/**
+ * The send-reply tool is the consequential action of this workflow: it touches the
+ * world (mail goes out), so it is approval-gated — the run parks in the approval
+ * queue until a human decides. riskLevel "consequential" + approvalPolicy
+ * "required" (enforced by defineWorkflow); the actual send goes through the mail
+ * transport seam (mock/log today, production connect in M4).
+ */
+function createSendReplyTool(deps: { settings: Settings; transport: MailTransport }): ToolSpec<ReplyDraft, { sent: true }> {
+  return {
+    tool: "send-reply",
+    riskLevel: "consequential",
+    description: "sends the drafted reply email (approval-gated)",
+    inputSchema: ReplyDraftSchema,
+    execute: async (draft, bindings) => {
+      const log = createLogger(deps.settings, bindings);
+      await deps.transport.send({ to: draft.to, subject: draft.subject, body: draft.body });
+      log.info({ to: draft.to, subject: draft.subject }, "reply sent");
+      return { sent: true };
+    },
+    summary: (draft) => `reply to ${draft.to}: "${draft.subject}"`,
+  };
+}
+
+export function createTriageWorkflow(deps: { adapter: EmailAdapter; settings: Settings; config: InboxConfig; transport: MailTransport }): Workflow<InboxConfig> {
   const { adapter, config } = deps;
+  const sendReply = createSendReplyTool({ settings: deps.settings, transport: deps.transport });
 
   const loadEmail: WorkflowStep<TriageState, InboxConfig> = {
     name: "load-email",
@@ -114,12 +149,32 @@ export function createTriageWorkflow(deps: { adapter: EmailAdapter; settings: Se
     },
   };
 
+  const reply: WorkflowStep<TriageState, InboxConfig> = {
+    name: "reply",
+    run: async ({ ctx, task, state, config: cfg }) => {
+      const log = taskLogger(deps.settings, task);
+      // Internal categorization stays autonomous; only the world-facing reply is gated.
+      if (state.classification.label !== "action-needed") {
+        log.info({ emailId: state.email.id, label: state.classification.label }, "triage: no reply needed — classification only");
+        return {};
+      }
+      const draft: ReplyDraft = {
+        to: state.email.from,
+        subject: `Re: ${state.email.subject}`,
+        body: cfg.replyTemplate,
+      };
+      log.info({ emailId: state.email.id, to: draft.to }, "triage: action-needed — requesting approval for the drafted reply");
+      await ctx.callTool(sendReply, draft);
+      return { reply: draft };
+    },
+  };
+
   return defineWorkflow<TriageState, InboxConfig>({
     name: "inbox-triage",
     triggers: [emailInbound({ folder: config.folder }), manualTrigger()],
-    tools: [],
-    steps: [loadEmail, classify],
-    outputs: { email: EmailRefSchema, classification: ClassificationSchema },
+    tools: [{ ...sendReply, approvalPolicy: "required" }],
+    steps: [loadEmail, classify, reply],
+    outputs: { email: EmailRefSchema, classification: ClassificationSchema, reply: ReplyDraftSchema.optional() },
     quality: {
       graders: [{ name: "triage-accuracy", tier: "goal" }],
       sampling: config.sampling,

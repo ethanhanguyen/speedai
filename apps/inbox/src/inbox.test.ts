@@ -37,24 +37,73 @@ afterAll(async () => {
 }, 60_000);
 
 describe("inbox reference app v0 (zero API cost)", () => {
-  it("processes the seeded inbox end-to-end: triage, run history, digest", async () => {
+  it("processes the seeded inbox end-to-end: triage, approval-gated replies, run history, digest", async () => {
     const settings = testSettings(db, {
       workspace: {
         runtime: { queue: { pollIntervalMs: 25 } },
         workflow: { inbox: { runHistoryDir: historyDir } },
+        approval: {
+          pollIntervalMs: 10,
+          enabledChannels: ["console", "email"],
+          email: { ownerAddress: "owner@acme.test", replyFolder: "Approvals" },
+          roles: { owner: ["owner@acme.test"] },
+        },
       },
     });
+    const adapter = new MockEmailAdapter(seedInbox());
     const app = createInboxApp({
       settings,
       sql: db.appSql,
       migrationSql: db.adminSql,
-      adapter: new MockEmailAdapter(seedInbox()),
+      adapter,
       // No model configured at all: the rules path must carry CI (zero API cost).
     });
-    await app.runtime.start();
+    await app.start();
 
     const taskIds = await app.ingestInbox();
     expect(taskIds).toHaveLength(9);
+    // The seven autonomous runs complete; the two action-needed ones park in the
+    // approval queue — poll until exactly those two pending approvals exist.
+    const approvalDeadline = Date.now() + 30_000;
+    for (;;) {
+      const rows = await db.appSql`SELECT count(*)::int AS n FROM approval.requests WHERE workspace_id = ${app.config.workspaceId} AND status = 'pending'`;
+      if (Number((rows[0] as unknown as { n: number }).n) === 2) {
+        break;
+      }
+      if (Date.now() > approvalDeadline) {
+        throw new Error("expected 2 pending approvals within 30s");
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+
+    // The owner approves via the email channel: reply emails land in the reply
+    // folder, the app's receive path parses them into audited decisions.
+    const pending = await db.appSql`SELECT id, tool FROM approval.requests WHERE workspace_id = ${app.config.workspaceId} AND status = 'pending' ORDER BY requested_at`;
+    expect(pending).toHaveLength(2);
+    expect(pending.map((row) => String(row.tool))).toEqual(["send-reply", "send-reply"]);
+    const replyFolder = settings.approval.email?.replyFolder ?? "Approvals";
+    pending.forEach((row, index) => {
+      adapter.add({
+        id: `reply-${String(index)}`,
+        from: "owner@acme.test",
+        subject: `Re: [approval:${String(row.id)}] send-reply`,
+        body: "approve\n",
+        receivedAt: new Date().toISOString(),
+        folder: replyFolder,
+      });
+    });
+    // The reply poller (started with the app) races this manual pass — either path
+    // may apply a given reply first; what matters is that both approvals land.
+    await app.processApprovalReplies();
+    const decidedDeadline = Date.now() + 30_000;
+    for (;;) {
+      const rows = await db.appSql`SELECT count(*)::int AS n FROM approval.requests WHERE workspace_id = ${app.config.workspaceId} AND status = 'pending'`;
+      if (Number((rows[0] as unknown as { n: number }).n) === 0 || Date.now() > decidedDeadline) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+
     for (const taskId of taskIds) {
       await waitForTaskStatus(db.appSql, taskId, "completed", 30_000);
     }
@@ -89,7 +138,18 @@ describe("inbox reference app v0 (zero API cost)", () => {
       expect(history.outputs).toMatchObject({ classification: { label: expected.label } });
       // Executor's "begin" checkpoint precedes the workflow's own steps; the
       // terminal "complete" step happens after this snapshot.
-      expect(history.steps.map((s) => s.name)).toEqual(["begin", "load-email", "classify", "outputs", "run-history"]);
+      expect(history.steps.map((s) => s.name)).toEqual(["begin", "load-email", "classify", "reply", "outputs", "run-history"]);
+
+      // Action-needed emails carry the approval trail end-to-end in the log:
+      // request → decision → executed action. Others have none.
+      if (expected.label === "action-needed") {
+        expect(events.some((e) => e.type === "approval.request")).toBe(true);
+        const decision = events.find((e) => e.type === "approval.decision");
+        expect(decision?.payload).toMatchObject({ decision: "approve", actor: "owner@acme.test", channel: "email" });
+        expect(events.some((e) => e.type === "action.executed")).toBe(true);
+      } else {
+        expect(events.some((e) => e.type === "approval.request")).toBe(false);
+      }
     }
 
     // Daily digest stub: emits digest.emitted with the period's real counts.
@@ -107,6 +167,6 @@ describe("inbox reference app v0 (zero API cost)", () => {
     expect(digestHistory.workflow).toBe("inbox-digest");
     expect(digestHistory.toolCalls.map((t) => t.tool)).toEqual(["emit-digest"]);
 
-    await app.runtime.stop();
+    await app.stop();
   }, 120_000);
 });
