@@ -11,6 +11,17 @@ export function idempotencyKey(tool: string, argsDigest: string): string {
   return createHash("sha256").update(`${tool}\n${argsDigest}`).digest("hex");
 }
 
+/**
+ * Replay-stable approval identity: derived from the run, the tool, and the exact
+ * args — a DBOS step replay after a crash re-derives the SAME id, so the approval
+ * queue keeps one row and the human's decision survives the restart (M2a). Within
+ * a run, a repeated identical consequential call resolves to the already-decided
+ * approval instead of re-asking the human.
+ */
+export function approvalIdFor(runId: string, tool: string, argsDigest: string): string {
+  return `apr_${createHash("sha256").update(`${runId}\n${tool}\n${argsDigest}`).digest("hex")}`;
+}
+
 export function argsDigest(args: unknown): string {
   // Key ordering of JSON.stringify follows property insertion order; stable-stringify
   // is unnecessary here because the digest only needs to be deterministic per call

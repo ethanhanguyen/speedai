@@ -22,7 +22,7 @@ import { MockTrigger, type TaskIntake } from "./intake.ts";
 import { runtimeKnobs, type RuntimeKnobs } from "./knobs.ts";
 import { claimQueuedTasks, type QueuedTask } from "./queue.ts";
 import { RUNTIME_MIGRATION_FILES } from "./tables.ts";
-import { autoApproveGate, callTool, type ApprovalGate, type ToolSpec } from "./tools.ts";
+import { missingApprovalGate, callTool, type ApprovalGate, type ToolSpec } from "./tools.ts";
 
 // ---------------------------------------------------------------- escalation --
 
@@ -91,6 +91,7 @@ export interface RuntimeOptions {
   /** The work this runtime executes — workflow packs land in M1c/M5 on top of it. */
   runner: TaskRunner;
   notifier?: OwnerNotifier;
+  /** The approval gateway (M2a). Absent → consequential tool calls fail loudly (never auto-approved). */
   gate?: ApprovalGate;
   /** Default language model for agent facades (mock in tests/CI; providers per app). */
   model?: LanguageModelV4;
@@ -117,7 +118,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   const knobs: RuntimeKnobs = runtimeKnobs(settings);
   const hostLog = createLogger(settings, { workspaceId: "runtime-host" });
   const notifier = options.notifier ?? loggingOwnerNotifier(hostLog);
-  const gate = options.gate ?? autoApproveGate(hostLog);
+  const gate = options.gate ?? missingApprovalGate();
   const emit = (input: AuditEventInput) => emitEvent(sql, knobs.audit.batchSize, hostLog, input);
   const maxAttempts = knobs.step.maxAttempts;
   const stopping = { value: false };

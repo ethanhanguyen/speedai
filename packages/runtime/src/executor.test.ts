@@ -60,6 +60,7 @@ describe("runtime executor (durable runs)", () => {
       settings,
       sql: db.appSql,
       runner,
+      gate: { decide: async () => ({ decision: "approve", actor: "test-owner" }) },
       notifier: {
         notify: async (notice) => {
           notifiedNotices.push(notice);

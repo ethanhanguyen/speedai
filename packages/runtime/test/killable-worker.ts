@@ -9,7 +9,7 @@
 import { connect } from "@speedai/audit";
 import { createLogger, loadSettings } from "@speedai/config";
 import { z } from "zod";
-import { createRuntime, type TaskRunner, type ToolSpec } from "../src/index.ts";
+import { createRuntime, type ApprovalDecision, type ApprovalGate, type ApprovalRequest, type TaskRunner, type ToolSpec } from "../src/index.ts";
 
 const args = new Map(process.argv.slice(2).map((a) => {
   const [key, value = ""] = a.replace(/^--/, "").split("=");
@@ -38,6 +38,12 @@ const recordFixture: ToolSpec<{ value: string }, { recorded: true }> = {
   execute: async () => ({ recorded: true }),
 };
 
+// Test-only gate: the kill fixture's consequential tool is approved synchronously;
+// the approval-gateway restart test lives in the inbox app (M2a).
+const autoGate: ApprovalGate = {
+  decide: async (_request: ApprovalRequest): Promise<ApprovalDecision> => ({ decision: "approve", actor: "kill-fixture" }),
+};
+
 const runner: TaskRunner = async (input, ctx) => {
   await ctx.step("prepare", async () => ({ prepared: true }));
   await ctx.step("slow", async () => {
@@ -53,7 +59,7 @@ const runner: TaskRunner = async (input, ctx) => {
 
 async function main(): Promise<void> {
   const log = createLogger(settings, { workspaceId });
-  const runtime = createRuntime({ settings, sql: connect(settings.db.url), runner });
+  const runtime = createRuntime({ settings, sql: connect(settings.db.url), runner, gate: autoGate });
   if (shouldEnqueue) {
     const { taskId } = await runtime.intake.submit({ workspaceId, trigger: "manual", title: "Kill fixture task" });
     process.stdout.write(`${JSON.stringify({ marker: "task-created", taskId })}\n`);

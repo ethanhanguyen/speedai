@@ -4,10 +4,10 @@ export { emitEvent } from "./events.ts";
 export { DEFAULT_TASK_PRIORITY, MockTrigger, TASK_TRIGGERS, type IntakeResult, type TaskInput, type TaskIntake, type TaskTrigger } from "./intake.ts";
 export { runtimeKnobs, type RuntimeKnobs } from "./knobs.ts";
 export { claimQueuedTasks, type ClaimOptions, type QueuedTask } from "./queue.ts";
-export { argsDigest, executeIdempotent, idempotencyKey } from "./idempotency.ts";
+export { argsDigest, approvalIdFor, executeIdempotent, idempotencyKey } from "./idempotency.ts";
 export {
-  autoApproveGate,
   callTool,
+  missingApprovalGate,
   type ApprovalDecision,
   type ApprovalGate,
   type ApprovalRequest,

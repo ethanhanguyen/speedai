@@ -100,9 +100,9 @@ export interface WorkflowDefinition<TState extends object, TConfig> {
   steps: readonly WorkflowStep<TState, TConfig>[];
   /**
    * The workflow's complete action surface. Every tool declares a risk level and
-   * an approval policy — "required" consults the approval gate on every call,
-   * "auto" records the policy-driven bypass in the log (M2a replaces the stub
-   * gate and enforces per-workspace policy on top of this declaration).
+   * an approval policy — enforced mechanically at definition time: consequential
+   * tools must be "required" (gated by the approval gateway), read/write tools
+   * must not be. Consequential calls run under idempotency keys.
    */
   tools?: readonly (ToolSpec & { approvalPolicy?: "auto" | "required" })[];
   /** Final run outputs — the merged step state must satisfy every schema. */
@@ -179,6 +179,22 @@ export function defineWorkflow<TState extends object, TConfig = undefined>(
   const declaredTools = definition.tools ?? [];
   const declaredToolNames = new Set(declaredTools.map((tool) => tool.tool));
   const outputSchemas = Object.entries(definition.outputs) as [keyof TState & string, z.ZodType][];
+
+  // Approval policy is enforced mechanically (M2a): a consequential tool MUST be
+  // gated ("required") — the human gateway is not optional for actions that touch
+  // the world; read/write tools MUST NOT be gated (their gate would be theater).
+  for (const tool of declaredTools) {
+    if (tool.riskLevel === "consequential" && tool.approvalPolicy !== "required") {
+      throw new Error(
+        `workflow "${name}": consequential tool "${tool.tool}" must declare approvalPolicy "required" — consequential actions never run without human sign-off`,
+      );
+    }
+    if (tool.riskLevel !== "consequential" && tool.approvalPolicy === "required") {
+      throw new Error(
+        `workflow "${name}": tool "${tool.tool}" has riskLevel "${tool.riskLevel}" with approvalPolicy "required" — only consequential tools are approval-gated; lower the risk level or drop the policy`,
+      );
+    }
+  }
 
   const assertDeclaredTool = (toolName: string): void => {
     if (!declaredToolNames.has(toolName)) {

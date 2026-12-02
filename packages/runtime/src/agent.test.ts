@@ -8,13 +8,18 @@ import type { LanguageModelV4GenerateResult } from "@ai-sdk/provider";
 import { createLogger } from "@speedai/config";
 import { z } from "zod";
 import { createAgentFacade } from "./agent.ts";
-import { autoApproveGate, type ApprovalDecision, type ApprovalRequest } from "./tools.ts";
+import type { ApprovalDecision, ApprovalRequest } from "./tools.ts";
 import { createRuntimeTestDb, testSettings, type RuntimeTestDb } from "./testing.ts";
 import { runtimeKnobs } from "./knobs.ts";
 
 let db: RuntimeTestDb;
 const log = createLogger({ log: { level: "error" } }, { workspaceId: "test" });
 const WS = "ws-agent";
+
+/** Test-only synchronous gate: replaces the M1b auto-approve stub with an explicit fake. */
+function testGate(decision: ApprovalDecision = { decision: "approve", actor: "test-owner" }) {
+  return { decide: async (_request: ApprovalRequest): Promise<ApprovalDecision> => decision };
+}
 
 const PRICED = {
   "priced-model": { version: "test-v1", inputUsdPerMTok: 2, outputUsdPerMTok: 8 },
@@ -58,7 +63,7 @@ afterAll(async () => {
 
 let runCounter = 0;
 
-function facade(model: MockLanguageModelV4, gate = autoApproveGate(log), tools = echoTools()) {
+function facade(model: MockLanguageModelV4, gate = testGate(), tools = echoTools()) {
   const settings = testSettings(db, { workspace: { runtime: { pricing: { models: PRICED } } } });
   runCounter += 1;
   const runId = `run-agent-${runCounter}`;

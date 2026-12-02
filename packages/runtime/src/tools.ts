@@ -1,13 +1,12 @@
 // Tool execution path (M1b): every call audited; consequential calls additionally
-// pass the approval gate (hook point stubbed until M2a) and run under an
+// pass the approval gate (the M2a gateway implements this seam) and run under an
 // idempotency key (at-least-once delivery, execute-once).
-import { randomUUID } from "node:crypto";
 import type { AuditEventInput } from "@speedai/audit";
 import type { Logger } from "@speedai/config";
 import type { Sql } from "postgres";
 import { z } from "zod";
 import { emitEvent } from "./events.ts";
-import { argsDigest, executeIdempotent, idempotencyKey } from "./idempotency.ts";
+import { approvalIdFor, argsDigest, executeIdempotent, idempotencyKey } from "./idempotency.ts";
 import type { RuntimeKnobs } from "./knobs.ts";
 
 export type RiskLevel = "read" | "write" | "consequential";
@@ -43,6 +42,12 @@ export interface ApprovalRequest {
 export interface ApprovalDecision {
   decision: "approve" | "reject" | "modify";
   actor: string;
+  /**
+   * Modified args (decision "modify" only): the human's edits, validated against
+   * the tool's input schema by the runtime before execution. The gateway captures
+   * the edits; the runtime stays the single executor (one implementation per concern).
+   */
+  args?: unknown;
 }
 
 export interface ApprovalGate {
@@ -66,15 +71,18 @@ export class ToolGateRejectionError extends Error {
 }
 
 /**
- * M1b stub at the prompt-mandated hook point: approves everything and logs the
- * decision (no silent gating). M2a replaces this with the persistent approval
- * gateway; the call sites and the audit events around them stay identical.
+ * The gate a runtime gets when none is configured. It fails the first consequential
+ * tool call loudly with an actionable message — a default auto-approver would be a
+ * silent bypass of the human gateway (invariant 5). Read/write tools never consult
+ * the gate, so ungated runtimes keep working.
  */
-export function autoApproveGate(log: Logger): ApprovalGate {
+export function missingApprovalGate(): ApprovalGate {
   return {
     async decide(request) {
-      log.info({ approvalId: request.approvalId, tool: request.tool }, "approval gate: auto-approved (stub — M2a replaces)");
-      return { decision: "approve", actor: "auto-approval-stub" };
+      throw new Error(
+        `tool "${request.tool}" is consequential and requires approval, but no approval gate is configured — ` +
+          `pass RuntimeOptions.gate (the @speedai/approval gateway, M2a); a consequential action must never run without a human decision (invariant 5)`,
+      );
     },
   };
 }
@@ -110,25 +118,40 @@ export async function callTool<TArgs, TOut>(deps: ToolCallDeps, spec: ToolSpec<T
   }
 
   // Consequential path: audited call → audited approval request → gate →
-  // idempotent execution → audited action record.
+  // idempotent execution → audited action record. The approval id is derived from
+  // (run, tool, args) so a step replay after a crash resolves to the SAME pending
+  // approval — the human's decision survives the restart (M2a restart-safe resume).
   const key = idempotencyKey(spec.tool, digest);
   const summary = spec.summary?.(parsed.data) ?? digest;
+  const approvalId = approvalIdFor(runId, spec.tool, digest);
   await emit("tool.call", { tool: spec.tool, riskLevel: spec.riskLevel, argsDigest: digest, idempotencyKey: key });
-  const approvalId = randomUUID();
   await emit("approval.request", { approvalId, tool: spec.tool, riskLevel: spec.riskLevel, summary });
   const decision = await deps.gate.decide({ approvalId, workspaceId, taskId, runId, tool: spec.tool, riskLevel: spec.riskLevel, summary });
   if (decision.decision === "reject") {
     deps.log.warn({ tool: spec.tool, actor: decision.actor, approvalId }, "tool call rejected by approval gate — run cannot proceed");
     throw new ToolGateRejectionError(spec.tool, decision.actor, approvalId);
   }
+  // "modify": the human's edits replace the args; they must still satisfy the
+  // tool's schema — an invalid edit fails the run loudly instead of executing.
+  let executedArgs = parsed.data;
   if (decision.decision === "modify") {
-    throw new Error(`tool "${spec.tool}": modify decisions are applied by the approval gateway (M2a), not by the runtime`);
+    const edited = spec.inputSchema.safeParse(decision.args);
+    if (!edited.success) {
+      deps.log.error({ tool: spec.tool, actor: decision.actor, approvalId, issues: edited.error.issues.length }, "modified args failed schema validation — run cannot proceed");
+      throw new Error(`tool "${spec.tool}": args modified by ${decision.actor} (approval ${approvalId}) failed schema validation — ${edited.error.message}`);
+    }
+    executedArgs = edited.data;
+    deps.log.info({ tool: spec.tool, actor: decision.actor, approvalId }, "tool args modified by approval decision — executing the edited args");
   }
+  // The executed args (possibly edited) drive the idempotency key and the audited
+  // action target, so the log records exactly what ran.
+  const executedDigest = decision.decision === "modify" ? argsDigest(executedArgs) : digest;
+  const executedKey = idempotencyKey(spec.tool, executedDigest);
   const result = await executeIdempotent(
     deps.sql,
-    { workspaceId, key, tool: spec.tool, log: deps.log },
-    () => spec.execute(parsed.data, deps.bindings),
+    { workspaceId, key: executedKey, tool: spec.tool, log: deps.log },
+    () => spec.execute(executedArgs, deps.bindings),
   );
-  await emit("action.executed", { action: spec.tool, target: digest, approvalId });
+  await emit("action.executed", { action: spec.tool, target: executedDigest, approvalId });
   return result;
 }

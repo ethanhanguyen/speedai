@@ -123,6 +123,30 @@ describe("defineWorkflow — definition validation (fail fast)", () => {
     expect(scheduleTrigger()).toMatchObject({ kind: "schedule" });
     expect(manualTrigger()).toMatchObject({ kind: "manual" });
   });
+
+  it("enforces the approval policy (M2a): consequential tools must be gated, read/write tools must not", () => {
+    const consequential: ToolSpec & { approvalPolicy?: "auto" | "required" } = {
+      tool: "send-reply",
+      riskLevel: "consequential",
+      description: "sends a reply",
+      inputSchema: z.object({ message: z.string() }),
+      execute: async () => ({ sent: true }),
+    };
+    // Missing policy on a consequential tool is a definition error, not a silent bypass.
+    expect(() => defineWorkflow({ ...baseDefinition, tools: [consequential] })).toThrow(/approvalPolicy "required"/);
+    // "auto" on a consequential tool is equally rejected.
+    expect(() => defineWorkflow({ ...baseDefinition, tools: [{ ...consequential, approvalPolicy: "auto" }] })).toThrow(/approvalPolicy "required"/);
+    // A gated read tool is theater — rejected too.
+    expect(() =>
+      defineWorkflow({
+        ...baseDefinition,
+        tools: [{ ...noopTool, approvalPolicy: "required" }],
+      }),
+    ).toThrow(/only consequential tools are approval-gated/);
+    // The valid declaration passes and is carried on the workflow.
+    const workflow = defineWorkflow({ ...baseDefinition, tools: [{ ...consequential, approvalPolicy: "required" }] });
+    expect(workflow.tools[0]?.approvalPolicy).toBe("required");
+  });
 });
 
 describe("defineWorkflow — runner semantics", () => {
