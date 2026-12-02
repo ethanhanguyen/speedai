@@ -116,11 +116,17 @@ export const RuntimeSettingsSchema = z.object({
   }).prefault({}),
 });
 
+// Per-workflow config slices (M1c): keyed by workflow name, values opaque to this
+// package — each workflow validates its own slice with its own zod schema at
+// definition time. The SDK stays vertical-free; the precedence chain still applies.
+export const WorkflowSettingsSchema = z.record(z.string().min(1), z.record(z.string().min(1), z.unknown()));
+
 export const SettingsSchema = z.object({
   db: DbSettingsSchema,
   log: LogSettingsSchema,
   audit: AuditSettingsSchema,
   runtime: RuntimeSettingsSchema,
+  workflow: WorkflowSettingsSchema.prefault({}),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
@@ -130,6 +136,7 @@ export type Settings = z.infer<typeof SettingsSchema>;
 export const OverridesSchema = z.strictObject({
   log: z.object(LogFields).partial().optional(),
   audit: z.object(AuditFields).partial().optional(),
+  workflow: z.record(z.string().min(1), z.record(z.string().min(1), z.unknown())).optional(),
   runtime: z.object({
     dbos: z.object(RuntimeLeafFields.dbos).partial().optional(),
     queue: z.object(RuntimeLeafFields.queue).partial().optional(),

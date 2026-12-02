@@ -66,6 +66,25 @@ describe("loadSettings precedence", () => {
     expect(settings.runtime.queue.perWorkspaceConcurrency).toBe(4);
   });
 
+  it("workflow config slices: per-workflow merge, workflow layer wins, changes recorded", () => {
+    const { settings, changes } = loadSettings({
+      env: ENV,
+      workspace: { workflow: { "inbox-triage": { llmClassification: true, folder: "INBOX" } } },
+      workflow: { workflow: { "inbox-triage": { llmClassification: false }, "inbox-digest": { hourUtc: 9 } } },
+    });
+    // Workflow layer wins per key; workspace keys it did not set survive.
+    expect(settings.workflow["inbox-triage"]).toEqual({ llmClassification: false, folder: "INBOX" });
+    expect(settings.workflow["inbox-digest"]).toEqual({ hourUtc: 9 });
+    // Untouched workflows have no slice (the workflow's own schema fills defaults).
+    expect(settings.workflow["other-workflow"]).toBeUndefined();
+    expect(changes).toEqual([
+      { path: "workflow.inbox-triage.llmClassification", layer: "workspace" },
+      { path: "workflow.inbox-triage.folder", layer: "workspace" },
+      { path: "workflow.inbox-triage.llmClassification", layer: "workflow" },
+      { path: "workflow.inbox-digest.hourUtc", layer: "workflow" },
+    ]);
+  });
+
   it("secret comes only from env — a db section in any override is rejected", () => {
     const badWorkspace = { db: { url: "postgres://leak" } };
     expect(() => loadSettings({ env: ENV, workspace: badWorkspace as never })).toThrow(/may only come from env/);

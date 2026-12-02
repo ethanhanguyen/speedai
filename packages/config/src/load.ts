@@ -92,6 +92,38 @@ function mergeRuntime(
   return merged;
 }
 
+/**
+ * Per-workflow config slices: one record per workflow name, merged shallow per
+ * name (workflow wins over workspace) so a workflow's whole slice comes from its
+ * own zod schema — this package stays vertical-free. Each explicitly-set key is
+ * recorded as workflow.<name>.<key> for config.changed observability.
+ */
+function mergeWorkflow(
+  workspace: SettingsOverrides["workflow"] | undefined,
+  workflow: SettingsOverrides["workflow"] | undefined,
+  changes: ConfigChange[],
+): Record<string, Record<string, unknown>> {
+  const merged: Record<string, Record<string, unknown>> = {};
+  for (const layerPatch of [workspace, workflow] as const) {
+    if (!layerPatch) {
+      continue;
+    }
+    const layer = layerPatch === workspace ? "workspace" : "workflow";
+    for (const [name, slice] of Object.entries(layerPatch)) {
+      if (!slice) {
+        continue;
+      }
+      merged[name] = { ...merged[name], ...slice };
+      for (const [key, value] of Object.entries(slice)) {
+        if (value !== undefined) {
+          changes.push({ path: `workflow.${name}.${key}`, layer });
+        }
+      }
+    }
+  }
+  return merged;
+}
+
 export function loadSettings(scope: LoadScope = {}): LoadedSettings {
   const env = scope.env ?? process.env;
   const changes: ConfigChange[] = [];
@@ -119,7 +151,7 @@ export function loadSettings(scope: LoadScope = {}): LoadedSettings {
     log,
     audit,
     runtime: mergeRuntime(workspace?.runtime, workflow?.runtime, changes),
-  };
+    workflow: mergeWorkflow(workspace?.workflow, workflow?.workflow, changes),  };
 
   const result = SettingsSchema.safeParse(candidate);
   if (!result.success) {
