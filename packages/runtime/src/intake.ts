@@ -43,7 +43,7 @@ async function submitTask(deps: IntakeDeps, input: TaskInput): Promise<IntakeRes
 
   await deps.sql`
     INSERT INTO runtime.tasks (id, workspace_id, trigger, title, payload, priority, status)
-    VALUES (${taskId}, ${input.workspaceId}, ${input.trigger}, ${input.title}, ${payload}, ${priority}, 'queued')
+    VALUES (${taskId}, ${input.workspaceId}, ${input.trigger}, ${input.title}, ${deps.sql.json(payload as never)}, ${priority}, 'queued')
   `;
 
   const event: AuditEventInput = {

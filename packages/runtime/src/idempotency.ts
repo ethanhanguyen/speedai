@@ -39,7 +39,7 @@ export async function executeIdempotent<T>(
     const result = await run();
     await sql`
       UPDATE runtime.tool_executions
-      SET result = ${result ?? null}
+      SET result = ${sql.json(result ?? null)}
       WHERE workspace_id = ${params.workspaceId} AND idempotency_key = ${params.key}
     `;
     return result;
@@ -63,7 +63,7 @@ export async function executeIdempotent<T>(
     const result = await run();
     await sql`
       UPDATE runtime.tool_executions
-      SET result = ${result ?? null}
+      SET result = ${sql.json(result ?? null)}
       WHERE workspace_id = ${params.workspaceId} AND idempotency_key = ${params.key}
     `;
     return result;

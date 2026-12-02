@@ -3,7 +3,8 @@
 // gate hook point and run under idempotency keys; unpriced models fail loudly.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readEvents } from "@speedai/audit";
-import { MockLanguageModelV4, type LanguageModelV4GenerateResult } from "ai/test";
+import { MockLanguageModelV4 } from "ai/test";
+import type { LanguageModelV4GenerateResult } from "@ai-sdk/provider";
 import { createLogger } from "@speedai/config";
 import { z } from "zod";
 import { createAgentFacade } from "./agent.ts";
@@ -116,7 +117,7 @@ describe("agent facade", () => {
     const page = await readEvents(db.appSql, { workspaceId: WS, types: ["model.call"], runId, limit: 10 });
     const event = page.events.at(-1);
     // (100 input × $2 + 50 output × $8) / 1M tokens = 0.0006 USD
-    expect(event?.payload).toEqual({ model: "priced-model", promptTokens: 100, completionTokens: 50, usdCost: 0.0006, policy: "default" });
+    expect(event?.payload as { model: string }).toEqual({ model: "priced-model", promptTokens: 100, completionTokens: 50, usdCost: 0.0006, policy: "default" });
   });
 
   it("fails loudly on an unpriced model instead of silently spending", async () => {
@@ -124,7 +125,7 @@ describe("agent facade", () => {
     const { facade: agent } = facade(model);
     await expect(agent.run("hi")).rejects.toThrow(/no entry for model "unpriced-model"/);
     const page = await readEvents(db.appSql, { workspaceId: WS, types: ["model.call"], limit: 10 });
-    expect(page.events.some((e) => e.payload.model === "unpriced-model")).toBe(false);
+    expect(page.events.some((e) => (e.payload as { model: string }).model === "unpriced-model")).toBe(false);
   });
 
   it("audits read tool calls without gating, and consequential calls with gate + action record", async () => {
@@ -141,12 +142,12 @@ describe("agent facade", () => {
     expect(types).toContain("action.executed");
 
     const toolCalls = (await readEvents(db.appSql, { workspaceId: WS, runId, types: ["tool.call"], limit: 100 })).events;
-    const read = toolCalls.find((e) => e.payload.tool === "read-note");
+    const read = toolCalls.find((e) => (e.payload as { tool: string }).tool === "read-note");
     expect(read?.payload).toMatchObject({ riskLevel: "read", idempotencyKey: null });
 
-    const consequential = toolCalls.find((e) => e.payload.tool === "send-reply");
-    expect(consequential?.payload.riskLevel).toBe("consequential");
-    expect(consequential?.payload.idempotencyKey).toBeTruthy();
+    const consequential = toolCalls.find((e) => (e.payload as { tool: string }).tool === "send-reply");
+    expect((consequential?.payload as { riskLevel: string }).riskLevel).toBe("consequential");
+    expect((consequential?.payload as { idempotencyKey: string | null }).idempotencyKey).toBeTruthy();
 
     const action = (await readEvents(db.appSql, { workspaceId: WS, runId, types: ["action.executed"], limit: 10 })).events.at(-1);
     expect(action?.payload).toMatchObject({ action: "send-reply" });
