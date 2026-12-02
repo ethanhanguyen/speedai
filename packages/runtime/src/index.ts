@@ -13,6 +13,7 @@ export {
   type ApprovalRequest,
   type RiskLevel,
   type ToolCallDeps,
+  type ToolRunContext,
   type ToolSpec,
 } from "./tools.ts";
 export {
@@ -28,3 +29,17 @@ export {
 } from "./executor.ts";
 export { createAgentFacade, type AgentFacadeDeps } from "./agent.ts";
 export { RUNTIME_MIGRATION_FILES, RUNTIME_TABLE_SPECS } from "./tables.ts";
+export {
+  defineWorkflow,
+  emailInbound,
+  manualTrigger,
+  scheduleTrigger,
+  QualityConfigSchema,
+  type GraderTier,
+  type StepArgs,
+  type Workflow,
+  type WorkflowDefinition,
+  type WorkflowQuality,
+  type WorkflowStep,
+  type WorkflowTrigger,
+} from "./workflow.ts";

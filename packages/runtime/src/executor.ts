@@ -158,7 +158,10 @@ export function createRuntime(options: RuntimeOptions): Runtime {
             await emitTask("step.checkpoint", { stepId: name, name, status: "started" });
             try {
               const result = await fn();
-              await emitTask("step.checkpoint", { stepId: name, name, status: "completed" });
+              // The result rides the completed checkpoint (JSON-serializable by
+              // DBOS contract) so the audit log reconstructs step outputs, not
+              // just step order (M1c defineWorkflow / replay completeness).
+              await emitTask("step.checkpoint", { stepId: name, name, status: "completed", result: result ?? null });
               return result;
             } catch (err) {
               await emitTask("step.checkpoint", { stepId: name, name, status: "failed" });

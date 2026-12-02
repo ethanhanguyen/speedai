@@ -57,6 +57,26 @@ function withDatabaseName(dsn: string, database: string): string {
 }
 
 /**
+ * Poll runtime.tasks until the task reaches the expected status or the deadline
+ * passes (actionable timeout error naming the last observed status). Shared by
+ * runtime tests and app-level integration runs — one implementation, no copies.
+ */
+export async function waitForTaskStatus(sql: Sql, taskId: string, status: string, timeoutMs: number, pollIntervalMs = 50): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const rows = await sql`SELECT status FROM runtime.tasks WHERE id = ${taskId}::uuid`;
+    const current = String(rows[0]?.status);
+    if (current === status) {
+      return;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`task ${taskId} did not reach status "${status}" within ${String(timeoutMs)}ms (last: ${current})`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+  }
+}
+
+/**
  * Settings for a test runtime: DSNs from the embedded cluster, knobs from package
  * defaults unless the caller overrides. DSNs are secrets and may only come from env.
  */

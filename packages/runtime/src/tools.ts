@@ -17,9 +17,17 @@ export interface ToolSpec<TArgs = unknown, TOut = unknown> {
   riskLevel: RiskLevel;
   description: string;
   inputSchema: z.ZodType<TArgs>;
-  execute(args: TArgs): Promise<TOut>;
+  /** Audit bindings of the enclosing run — tools that emit their own events need them. */
+  execute(args: TArgs, context: ToolRunContext): Promise<TOut>;
   /** Human-readable summary for the approval request; defaults to the args digest. */
   summary?(args: TArgs): string;
+}
+
+/** Workspace/task/run attribution of the run executing the tool. */
+export interface ToolRunContext {
+  workspaceId: string;
+  taskId: string;
+  runId: string;
 }
 
 export interface ApprovalRequest {
@@ -98,7 +106,7 @@ export async function callTool<TArgs, TOut>(deps: ToolCallDeps, spec: ToolSpec<T
   if (spec.riskLevel !== "consequential") {
     await emit("tool.call", { tool: spec.tool, riskLevel: spec.riskLevel, argsDigest: digest, idempotencyKey: null });
     deps.log.info({ tool: spec.tool, riskLevel: spec.riskLevel }, "tool call");
-    return spec.execute(parsed.data);
+    return spec.execute(parsed.data, deps.bindings);
   }
 
   // Consequential path: audited call → audited approval request → gate →
@@ -119,7 +127,7 @@ export async function callTool<TArgs, TOut>(deps: ToolCallDeps, spec: ToolSpec<T
   const result = await executeIdempotent(
     deps.sql,
     { workspaceId, key, tool: spec.tool, log: deps.log },
-    () => spec.execute(parsed.data),
+    () => spec.execute(parsed.data, deps.bindings),
   );
   await emit("action.executed", { action: spec.tool, target: digest, approvalId });
   return result;

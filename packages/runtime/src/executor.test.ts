@@ -7,6 +7,7 @@ import { readEvents } from "@speedai/audit";
 import { z } from "zod";
 import { createRuntime, type OwnerNotice, type TaskRunner } from "./executor.ts";
 import { runIdFor } from "./queue.ts";
+import { waitForTaskStatus } from "./testing.ts";
 import type { ToolSpec } from "./tools.ts";
 import { createRuntimeTestDb, testSettings, type RuntimeTestDb } from "./testing.ts";
 
@@ -29,22 +30,6 @@ const sendReply: ToolSpec<{ message: string }, { sent: true }> = {
   execute: async (args) => ({ sent: true, message: args.message }),
   summary: (args) => `send "${args.message}"`,
 };
-
-async function waitForTaskStatus(sql: RuntimeTestDb["appSql"], taskId: string, status: string, timeoutMs: number): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const rows = await sql`SELECT status FROM runtime.tasks WHERE id = ${taskId}::uuid`;
-    if (String(rows[0]?.status) === status) {
-      return;
-    }
-    if (Date.now() > deadline) {
-      throw new Error(`task ${taskId} did not reach status "${status}" within ${String(timeoutMs)}ms (last: ${String(rows[0]?.status)})`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-  }
-}
-
-const POLL_INTERVAL_MS = 50;
 
 describe("runtime executor (durable runs)", () => {
   // DBOS registers workflows globally per process — one runtime, one launch, all
@@ -114,6 +99,8 @@ describe("runtime executor (durable runs)", () => {
     ]);
     expect(events[1]?.payload).toMatchObject({ from: "queued", to: "running" });
     expect(events.at(-2)?.payload).toMatchObject({ from: "running", to: "completed" });
+    // Completed checkpoints carry the step result (M1c): the log reconstructs outputs.
+    expect(events[4]?.payload).toMatchObject({ name: "work", status: "completed", result: { did: true } });
 
     const rows = await db.appSql`SELECT status FROM runtime.tasks WHERE id = ${happyTask}::uuid`;
     expect(String(rows[0]?.status)).toBe("completed");
