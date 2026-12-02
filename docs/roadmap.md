@@ -16,7 +16,7 @@ happens after M2, the repo still stands (SDK slice + reference app + console).
   knip + ts-prune, vitest, changesets, LICENSE, directory skeleton (incl. `packages/artifacts`),
   check:* script stubs, CI workflow (actionlint-validated)
 
-## M1 — Spine slice · *weeks 2–5* · **STATUS: current**
+## M1 — Spine slice · *weeks 2–5* · **STATUS: done ✅**
 
 - `runtime` (DB-backed queue + checkpointed runs + AI SDK agent facade), `audit` (event log +
   replay)
@@ -48,7 +48,26 @@ happens after M2, the repo still stands (SDK slice + reference app + console).
   failure-path events declared). Gates: lint · typecheck · 42 tests · knip · check:wiring
   (registry + runtime tables) · check:silence all green.
 
-## M2 — Approval + console v1 · *weeks 6–9*
+- ✅ Done (M1c exec): `apps/inbox` v0 — the vertical slice proving the spine end-to-end at
+  zero API cost. `defineWorkflow` finalized in `packages/runtime`: typed checkpointed steps
+  (state merged inside the checkpoint), trigger declarations (`emailInbound`/`manual`/
+  `schedule`), a mechanically enforced tool surface (risk levels + approval policy;
+  undeclared tool calls fail the run), validated output schemas recorded in the audit log
+  via a reserved `outputs` checkpoint, and the quality block (graders/sampling/scenarios)
+  accepted and stored for M3. `packages/config`: per-workflow config slices
+  (`settings.workflow["<name>"]`) through the full precedence chain, per-key change
+  records. `packages/audit`: `digest.emitted` event registered; completed `step.checkpoint`
+  events now carry their result (replay reconstructs outputs, not just order); reader
+  gained a `taskId` filter and replay is taskId-based (intake has no runId). `apps/inbox`:
+  mock email adapter over seeded fixtures (the future harness seed), triage workflow
+  (deterministic rules first; LLM classification behind the config flag — mock model in
+  CI, real provider in dev), run-history JSON per run as a pure audit-log projection
+  (written as a durable step), daily digest stub emitting `digest.emitted` (delivery M2a).
+  Gates: lint · typecheck · tests (runtime workflow suite + app e2e + LLM-path e2e) ·
+  knip · check:wiring · check:silence all green; `pnpm dev:inbox` processes the seeded
+  inbox end-to-end with zero external calls.
+
+## M2 — Approval + console v1 · *weeks 6–9* · **STATUS: current**
 
 - `approval`: persistent queue, email/Slack delivery, decision audit
 - `console` v1: simple mode (queue, approvals, digest) + power mode (run history, replay)
