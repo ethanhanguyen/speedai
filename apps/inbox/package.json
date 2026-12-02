@@ -8,6 +8,22 @@
     ".": "./src/index.ts"
   },
   "scripts": {
+    "dev": "tsx src/dev.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ai-sdk/provider": "4.0.40",
+    "@speedai/audit": "workspace:*",
+    "@speedai/config": "workspace:*",
+    "@speedai/runtime": "workspace:*",
+    "postgres": "^3.4.10",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "ai": "^7.0.187",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
   }
 }
