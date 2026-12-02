@@ -67,6 +67,9 @@ const PayloadSchemas = {
     decision: z.enum(["approve", "reject", "modify"]),
     actor: z.string().min(1),
     edits: z.unknown().nullish(),
+    // Where the decision arrived from (email, console, humanlayer) — part of the
+    // audited attribution.
+    channel: z.string().min(1),
   }),
   "action.executed": z.object({
     action: z.string().min(1),
@@ -182,8 +185,8 @@ export const EVENT_REGISTRY: Record<AuditEventType, EventRegistration> = {
     surface: "public",
   },
   "approval.request": {
-    producers: ["packages/approval (gateway, M2a)", "packages/runtime (approval hook, M1b)"],
-    consumers: ["apps/console#approvals-card (M2b)", "packages/approval#delivery (M2a)"],
+    producers: ["packages/runtime (approval hook, M1b)"],
+    consumers: ["packages/approval#gateway (M2a)", "apps/console#approvals-card (M2b)"],
     surface: "public",
   },
   "approval.decision": {
