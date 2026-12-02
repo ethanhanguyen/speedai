@@ -1,7 +1,7 @@
 // loadSettings — the only sanctioned way to obtain settings.
 // Precedence: package defaults → env (secrets/DSNs only) → workspace → workflow.
 // Validation happens at load; errors name the offending path and the layer it came from.
-import { OverridesSchema, SECRET_ENV, SettingsSchema, type ConfigChange, type LoadedSettings, type SettingsOverrides } from "./schema.ts";
+import { OverridesSchema, OPTIONAL_SECRET_ENV, SECRET_ENV, SettingsSchema, type ConfigChange, type LoadedSettings, type SettingsOverrides } from "./schema.ts";
 
 export interface LoadScope {
   /**
@@ -19,12 +19,20 @@ type Layer = "workspace" | "workflow";
 
 /** Raw (pre-schema) scan so the secret error is actionable, not a generic key rejection. */
 function rejectSecretsInOverrides(overrides: unknown, layer: Layer): void {
-  if (typeof overrides !== "object" || overrides === null || !("db" in overrides)) {
+  if (typeof overrides !== "object" || overrides === null) {
     return;
   }
-  throw new Error(
-    `settings.db: secrets and DSNs may only come from env (${Object.values(SECRET_ENV).join(", ")}); found in ${layer} override — remove it from the override.`,
-  );
+  if ("db" in overrides) {
+    throw new Error(
+      `settings.db: secrets and DSNs may only come from env (${Object.values(SECRET_ENV).join(", ")}); found in ${layer} override — remove it from the override.`,
+    );
+  }
+  const approval = (overrides as Record<string, unknown>)["approval"];
+  if (typeof approval === "object" && approval !== null && "humanlayerApiKey" in approval) {
+    throw new Error(
+      `settings.approval.humanlayerApiKey: secrets may only come from env (${OPTIONAL_SECRET_ENV["approval.humanlayerApiKey"]}); found in ${layer} override — remove it from the override.`,
+    );
+  }
 }
 
 function parseOverrides(overrides: SettingsOverrides, layer: Layer): SettingsOverrides {
@@ -46,6 +54,14 @@ function loadSecrets(env: Record<string, string | undefined>): Record<string, st
       throw new Error(`settings.${path}: required secret is missing — set ${varName} in the environment. Secrets never live in config files (invariant 3).`);
     }
     secrets[path] = value;
+  }
+  // Optional secrets: only present deployments carry them; a missing one is not an
+  // error unless the feature that needs it is enabled (validated by the schema).
+  for (const [path, varName] of Object.entries(OPTIONAL_SECRET_ENV)) {
+    const value = env[varName];
+    if (typeof value === "string" && value.length > 0) {
+      secrets[path] = value;
+    }
   }
   return secrets;
 }
@@ -124,6 +140,42 @@ function mergeWorkflow(
   return merged;
 }
 
+/**
+ * The approval section (M2a) is two levels deep in the same style as runtime:
+ * top-level knobs plus the optional email/humanlayer sub-objects, each merged
+ * shallowly (workflow wins over workspace) with every explicitly-set key recorded.
+ */
+function mergeApproval(
+  workspace: SettingsOverrides["approval"] | undefined,
+  workflow: SettingsOverrides["approval"] | undefined,
+  changes: ConfigChange[],
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = {};
+  for (const layerPatch of [workspace, workflow] as const) {
+    if (!layerPatch) {
+      continue;
+    }
+    const layer = layerPatch === workspace ? "workspace" : "workflow";
+    for (const [key, value] of Object.entries(layerPatch)) {
+      if (value === undefined) {
+        continue;
+      }
+      if (key === "email" || key === "humanlayer") {
+        merged[key] = { ...(merged[key] as Record<string, unknown> | undefined), ...(value as Record<string, unknown>) };
+        for (const [subKey, subValue] of Object.entries(value as Record<string, unknown>)) {
+          if (subValue !== undefined) {
+            changes.push({ path: `approval.${key}.${subKey}`, layer });
+          }
+        }
+        continue;
+      }
+      merged[key] = value;
+      changes.push({ path: `approval.${key}`, layer });
+    }
+  }
+  return merged;
+}
+
 export function loadSettings(scope: LoadScope = {}): LoadedSettings {
   const env = scope.env ?? process.env;
   const changes: ConfigChange[] = [];
@@ -143,6 +195,8 @@ export function loadSettings(scope: LoadScope = {}): LoadedSettings {
   recordChanges(workflow?.audit, "workflow", changes, "audit");
 
   const secrets = loadSecrets(env);
+  const approvalMerged = mergeApproval(workspace?.approval, workflow?.approval, changes);
+  const humanlayerApiKey = secrets["approval.humanlayerApiKey"];
   const candidate = {
     db: {
       url: secrets["db.url"] ?? "",
@@ -151,6 +205,8 @@ export function loadSettings(scope: LoadScope = {}): LoadedSettings {
     log,
     audit,
     runtime: mergeRuntime(workspace?.runtime, workflow?.runtime, changes),
+    // exactOptionalPropertyTypes: the optional secret is set only when env carried it.
+    approval: humanlayerApiKey === undefined ? approvalMerged : { ...approvalMerged, humanlayerApiKey },
     workflow: mergeWorkflow(workspace?.workflow, workflow?.workflow, changes),  };
 
   const result = SettingsSchema.safeParse(candidate);

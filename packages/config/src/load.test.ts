@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadSettings } from "./load.ts";
-import { SECRET_ENV } from "./schema.ts";
+import { OPTIONAL_SECRET_ENV, SECRET_ENV } from "./schema.ts";
 
 const ENV = {
   [SECRET_ENV["db.url"]]: "postgres://localhost:5432/speedai_test",
@@ -112,5 +112,65 @@ describe("loadSettings precedence", () => {
         workspace: { routing: { policy: "cost-capped" } } as never,
       }),
     ).toThrow(/routing/);
+  });
+});
+
+describe("approval settings (M2a)", () => {
+  it("falls back to package defaults: console channel, single owner tier, 24h SLA", () => {
+    const { settings, changes } = loadSettings({ env: ENV });
+    expect(settings.approval.pollIntervalMs).toBe(5_000);
+    expect(settings.approval.roles).toEqual({});
+    expect(settings.approval.escalationChain).toEqual([{ role: "owner", waitSeconds: 86_400 }]);
+    expect(settings.approval.enabledChannels).toEqual(["console"]);
+    expect(changes).toEqual([]);
+  });
+
+  it("workflow override beats workspace override for approval knobs", () => {
+    const { settings, changes } = loadSettings({
+      env: ENV,
+      workspace: { approval: { pollIntervalMs: 100, escalationChain: [{ role: "owner", waitSeconds: 60 }] } },
+      workflow: { approval: { pollIntervalMs: 20 } },
+    });
+    expect(settings.approval.pollIntervalMs).toBe(20);
+    expect(settings.approval.escalationChain).toEqual([{ role: "owner", waitSeconds: 60 }]);
+    expect(changes).toEqual([
+      { path: "approval.pollIntervalMs", layer: "workspace" },
+      { path: "approval.escalationChain", layer: "workspace" },
+      { path: "approval.pollIntervalMs", layer: "workflow" },
+    ]);
+  });
+
+  it("the HumanLayer API key comes only from env and is redacted elsewhere", () => {
+    const withKey = { ...ENV, SPEEDAI_HUMANLAYER_API_KEY: "hl-key-test" };
+    const { settings } = loadSettings({ env: withKey });
+    expect(settings.approval.humanlayerApiKey).toBe("hl-key-test");
+    const withoutKey = loadSettings({ env: ENV });
+    expect(withoutKey.settings.approval.humanlayerApiKey).toBeUndefined();
+  });
+
+  it("a humanlayerApiKey in an override layer is rejected with the env var named", () => {
+    const badWorkspace = { approval: { humanlayerApiKey: "leak" } };
+    expect(() => loadSettings({ env: ENV, workspace: badWorkspace as never })).toThrow(new RegExp(OPTIONAL_SECRET_ENV["approval.humanlayerApiKey"]));
+    expect(() => loadSettings({ env: ENV, workflow: badWorkspace as never })).toThrow(new RegExp(OPTIONAL_SECRET_ENV["approval.humanlayerApiKey"]));
+  });
+
+  it("enabling the email channel without its config fails with the missing keys named", () => {
+    expect(() => loadSettings({ env: ENV, workspace: { approval: { enabledChannels: ["email"] } } })).toThrow(/approval\.email/);
+    expect(() =>
+      loadSettings({ env: ENV, workspace: { approval: { enabledChannels: ["email"], email: { ownerAddress: "owner@example.test", replyFolder: "Approvals" } } } }),
+    ).not.toThrow();
+  });
+
+  it("enabling the humanlayer channel requires both its base URL and the env key", () => {
+    expect(() => loadSettings({ env: ENV, workspace: { approval: { enabledChannels: ["humanlayer"] } } })).toThrow(/humanlayer/);
+    expect(() =>
+      loadSettings({ env: ENV, workspace: { approval: { enabledChannels: ["humanlayer"], humanlayer: { baseUrl: "https://humanlayer.example.test" } } } }),
+    ).toThrow(/SPEEDAI_HUMANLAYER_API_KEY/);
+    expect(() =>
+      loadSettings({
+        env: { ...ENV, SPEEDAI_HUMANLAYER_API_KEY: "hl-key" },
+        workspace: { approval: { enabledChannels: ["humanlayer"], humanlayer: { baseUrl: "https://humanlayer.example.test" } } },
+      }),
+    ).not.toThrow();
   });
 });

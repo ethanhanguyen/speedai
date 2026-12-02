@@ -121,11 +121,54 @@ export const RuntimeSettingsSchema = z.object({
 // definition time. The SDK stays vertical-free; the precedence chain still applies.
 export const WorkflowSettingsSchema = z.record(z.string().min(1), z.record(z.string().min(1), z.unknown()));
 
+// ---------------------------------------------------------------- approval (M2a) --
+
+export const APPROVAL_CHANNELS = ["console", "email", "humanlayer"] as const;
+export type ApprovalChannel = (typeof APPROVAL_CHANNELS)[number];
+
+// Leaf validators without defaults — reused by the full settings schema (defaults
+// applied) and the override schema (explicit keys only). Sub-objects are strict so
+// a stray key (including an injected secret) is a validation error, not a silent drop.
+const ApprovalLeafFields = {
+  pollIntervalMs: z.number().int().min(1),
+  /** Approver roles: role → member ids. An empty map accepts any audited actor (v0). */
+  roles: z.record(z.string().min(1), z.array(z.string().min(1))),
+  /** SLA chain: wait `waitSeconds` on `role`; a breach escalates to the next tier. */
+  escalationChain: z.array(z.strictObject({ role: z.string().min(1), waitSeconds: z.number().min(0) })),
+  enabledChannels: z.array(z.enum(APPROVAL_CHANNELS)).min(1),
+  email: z.strictObject({ ownerAddress: z.email(), replyFolder: z.string().min(1) }).optional(),
+  humanlayer: z.strictObject({ baseUrl: z.url() }).optional(),
+} as const;
+
+export const ApprovalSettingsSchema = z
+  .strictObject({
+    ...ApprovalLeafFields,
+    humanlayerApiKey: z.string().min(1).optional(),
+    pollIntervalMs: ApprovalLeafFields.pollIntervalMs.default(5_000),
+    roles: ApprovalLeafFields.roles.default({}),
+    escalationChain: ApprovalLeafFields.escalationChain.default([{ role: "owner", waitSeconds: 86_400 }]),
+    enabledChannels: ApprovalLeafFields.enabledChannels.default(["console"]),
+  })
+  .superRefine((value, ctx) => {
+    if (value.enabledChannels.includes("email") && value.email === undefined) {
+      ctx.addIssue({ code: "custom", path: ["email"], message: "the email delivery channel is enabled but settings.approval.email is missing (ownerAddress, replyFolder)" });
+    }
+    if (value.enabledChannels.includes("humanlayer")) {
+      if (value.humanlayer === undefined) {
+        ctx.addIssue({ code: "custom", path: ["humanlayer"], message: "the HumanLayer delivery channel is enabled but settings.approval.humanlayer.baseUrl is missing" });
+      }
+      if (value.humanlayerApiKey === undefined) {
+        ctx.addIssue({ code: "custom", path: ["humanlayerApiKey"], message: "the HumanLayer delivery channel is enabled but its API key is missing — set SPEEDAI_HUMANLAYER_API_KEY in the environment (secrets never live in config files)" });
+      }
+    }
+  });
+
 export const SettingsSchema = z.object({
   db: DbSettingsSchema,
   log: LogSettingsSchema,
   audit: AuditSettingsSchema,
   runtime: RuntimeSettingsSchema,
+  approval: ApprovalSettingsSchema.prefault({}),
   workflow: WorkflowSettingsSchema.prefault({}),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -145,6 +188,14 @@ export const OverridesSchema = z.strictObject({
     pricing: z.object(RuntimeLeafFields.pricing).partial().optional(),
     escalation: z.object(RuntimeLeafFields.escalation).partial().optional(),
   }).optional(),
+  approval: z.strictObject({
+    pollIntervalMs: ApprovalLeafFields.pollIntervalMs.optional(),
+    roles: ApprovalLeafFields.roles.optional(),
+    escalationChain: ApprovalLeafFields.escalationChain.optional(),
+    enabledChannels: ApprovalLeafFields.enabledChannels.optional(),
+    email: ApprovalLeafFields.email,
+    humanlayer: ApprovalLeafFields.humanlayer,
+  }).optional(),
 });
 export type SettingsOverrides = z.infer<typeof OverridesSchema>;
 
@@ -161,8 +212,18 @@ export const SECRET_ENV = {
 } as const satisfies Record<string, string>;
 export type SecretPath = keyof typeof SECRET_ENV;
 
+/**
+ * Optional secrets: read from env when present, never required (a deployment that
+ * does not enable the channel must not be forced to carry its key). Same rules as
+ * required secrets: env-only, redacted from logs, rejected in override layers.
+ */
+export const OPTIONAL_SECRET_ENV = {
+  "approval.humanlayerApiKey": "SPEEDAI_HUMANLAYER_API_KEY",
+} as const satisfies Record<string, string>;
+export type OptionalSecretPath = keyof typeof OPTIONAL_SECRET_ENV;
+
 /** Paths of secret settings, used by the logger to redact them from output. */
-export const SECRET_LOG_PATHS: readonly string[] = Object.keys(SECRET_ENV);
+export const SECRET_LOG_PATHS: readonly string[] = [...Object.keys(SECRET_ENV), ...Object.keys(OPTIONAL_SECRET_ENV)];
 
 /** A change applied by an override layer, for audit/observability (config.changed). */
 export interface ConfigChange {
