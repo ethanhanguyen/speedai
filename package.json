@@ -1,0 +1,36 @@
+{
+  "name": "speedai",
+  "private": true,
+  "version": "0.0.0",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@10.31.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "vitest run",
+    "check:wiring": "node scripts/check-stub.mjs wiring",
+    "check:dead": "node scripts/check-stub.mjs dead",
+    "check:surface": "node scripts/check-stub.mjs surface",
+    "check:config": "node scripts/check-stub.mjs config",
+    "check:silence": "node scripts/check-stub.mjs silence",
+    "tsprune": "ts-prune -i 'vitest.config.ts'",
+    "changeset": "changeset",
+    "version-packages": "changeset version"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.29.8",
+    "@eslint/js": "^9.39.2",
+    "eslint": "^9.39.2",
+    "eslint-plugin-import": "^2.32.0",
+    "globals": "^17.15.0",
+    "knip": "^5.77.1",
+    "ts-prune": "^0.10.3",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.57.1",
+    "vitest": "^4.0.15"
+  }
+}
