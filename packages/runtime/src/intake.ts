@@ -1,0 +1,75 @@
+// Intake (M1b): normalized task creation from triggers. Triggers call submit();
+// the queue row plus the task.intake audit event are written here so the audit log
+// reconstructs the task from its first record.
+import { randomUUID } from "node:crypto";
+import type { AuditEventInput } from "@speedai/audit";
+import type { Logger } from "@speedai/config";
+import type { Sql } from "postgres";
+import { emitEvent } from "./events.ts";
+import type { RuntimeKnobs } from "./knobs.ts";
+
+export const TASK_TRIGGERS = ["emailInbound", "webhook", "schedule", "manual"] as const;
+export type TaskTrigger = (typeof TASK_TRIGGERS)[number];
+
+/** Lower priority number runs first (dequeued ORDER BY priority ASC). */
+export const DEFAULT_TASK_PRIORITY = 0;
+
+export interface TaskInput {
+  workspaceId: string;
+  trigger: TaskTrigger;
+  title: string;
+  payload?: Record<string, unknown>;
+  priority?: number;
+}
+
+export interface IntakeResult {
+  taskId: string;
+}
+
+export interface TaskIntake {
+  submit(input: TaskInput): Promise<IntakeResult>;
+}
+
+export interface IntakeDeps {
+  sql: Sql;
+  knobs: RuntimeKnobs;
+  log: Logger;
+}
+
+async function submitTask(deps: IntakeDeps, input: TaskInput): Promise<IntakeResult> {
+  const taskId = randomUUID();
+  const priority = input.priority ?? DEFAULT_TASK_PRIORITY;
+  const payload = input.payload ?? {};
+
+  await deps.sql`
+    INSERT INTO runtime.tasks (id, workspace_id, trigger, title, payload, priority, status)
+    VALUES (${taskId}, ${input.workspaceId}, ${input.trigger}, ${input.title}, ${payload}, ${priority}, 'queued')
+  `;
+
+  const event: AuditEventInput = {
+    type: "task.intake",
+    workspaceId: input.workspaceId,
+    taskId,
+    payload: { trigger: input.trigger, title: input.title },
+  };
+  await emitEvent(deps.sql, deps.knobs.audit.batchSize, deps.log, event);
+
+  deps.log.info({ taskId, trigger: input.trigger }, "task intake accepted");
+  return { taskId };
+}
+
+/**
+ * Mock trigger (M1b placeholder): submit() directly. The production email/webhook
+ * adapters arrive with packages/connect (M4) behind this same TaskIntake interface.
+ */
+export class MockTrigger implements TaskIntake {
+  private readonly deps: IntakeDeps;
+
+  constructor(deps: IntakeDeps) {
+    this.deps = deps;
+  }
+
+  submit(input: TaskInput): Promise<IntakeResult> {
+    return submitTask(this.deps, input);
+  }
+}

@@ -1,0 +1,167 @@
+// Agent facade tests (mock model, zero API cost): model.call events carry tokens and
+// config-priced USD; tool calls are audited; consequential tools hit the approval
+// gate hook point and run under idempotency keys; unpriced models fail loudly.
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { readEvents } from "@speedai/audit";
+import { MockLanguageModelV4, type LanguageModelV4GenerateResult } from "ai/test";
+import { createLogger } from "@speedai/config";
+import { z } from "zod";
+import { createAgentFacade } from "./agent.ts";
+import { autoApproveGate, type ApprovalDecision, type ApprovalRequest } from "./tools.ts";
+import { createRuntimeTestDb, testSettings, type RuntimeTestDb } from "./testing.ts";
+import { runtimeKnobs } from "./knobs.ts";
+
+let db: RuntimeTestDb;
+const log = createLogger({ log: { level: "error" } }, { workspaceId: "test" });
+const WS = "ws-agent";
+
+const PRICED = {
+  "priced-model": { version: "test-v1", inputUsdPerMTok: 2, outputUsdPerMTok: 8 },
+};
+
+// AI SDK v4 model spec: finishReason is { unified, raw }, usage splits input/output
+// token counts into subtotals.
+function usage(inputTotal: number, outputTotal: number) {
+  return {
+    inputTokens: { total: inputTotal, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: outputTotal, text: undefined, reasoning: undefined },
+  };
+}
+
+function textResult(text: string, inputTokens: number, outputTokens: number): LanguageModelV4GenerateResult {
+  return {
+    content: [{ type: "text", text }],
+    finishReason: { unified: "stop", raw: "stop" },
+    usage: usage(inputTokens, outputTokens),
+    warnings: [],
+  };
+}
+
+const TOOL_CALL: LanguageModelV4GenerateResult = {
+  content: [
+    { type: "tool-call", toolCallId: "call-0", toolName: "read-note", input: JSON.stringify({ note: "greeting" }) },
+    { type: "tool-call", toolCallId: "call-1", toolName: "send-reply", input: JSON.stringify({ message: "hi" }) },
+  ],
+  finishReason: { unified: "tool-calls", raw: "tool-calls" },
+  usage: usage(10, 5),
+  warnings: [],
+};
+
+beforeAll(async () => {
+  db = await createRuntimeTestDb();
+}, 60_000);
+
+afterAll(async () => {
+  await db?.stop();
+}, 60_000);
+
+let runCounter = 0;
+
+function facade(model: MockLanguageModelV4, gate = autoApproveGate(log), tools = echoTools()) {
+  const settings = testSettings(db, { workspace: { runtime: { pricing: { models: PRICED } } } });
+  runCounter += 1;
+  const runId = `run-agent-${runCounter}`;
+  return {
+    runId,
+    facade: createAgentFacade({
+      settings,
+      sql: db.appSql,
+      knobs: runtimeKnobs(settings),
+      gate,
+      log,
+      bindings: { workspaceId: WS, taskId: `task-agent-${runCounter}`, runId },
+      model,
+      tools,
+    }),
+  };
+}
+
+function echoTools() {
+  return [
+    {
+      tool: "read-note",
+      riskLevel: "read",
+      description: "reads a note",
+      inputSchema: z.object({ note: z.string() }),
+      execute: async (args: { note: string }) => ({ echoed: args.note }),
+    },
+    {
+      tool: "send-reply",
+      riskLevel: "consequential",
+      description: "sends a reply",
+      inputSchema: z.object({ message: z.string() }),
+      execute: async (args: { message: string }) => {
+        executions.push(args.message);
+        return { sent: true };
+      },
+      summary: (args: { message: string }) => `send "${args.message}"`,
+    },
+  ] as const;
+}
+
+const executions: string[] = [];
+
+beforeEach(() => {
+  executions.length = 0;
+});
+
+
+describe("agent facade", () => {
+  it("emits a model.call event priced from the config price table", async () => {
+    const model = new MockLanguageModelV4({ modelId: "priced-model", doGenerate: textResult("hello", 100, 50) });
+    const { runId, facade: agent } = facade(model);
+    const result = await agent.run("say hello");
+
+    expect(result.text).toBe("hello");
+    const page = await readEvents(db.appSql, { workspaceId: WS, types: ["model.call"], runId, limit: 10 });
+    const event = page.events.at(-1);
+    // (100 input × $2 + 50 output × $8) / 1M tokens = 0.0006 USD
+    expect(event?.payload).toEqual({ model: "priced-model", promptTokens: 100, completionTokens: 50, usdCost: 0.0006, policy: "default" });
+  });
+
+  it("fails loudly on an unpriced model instead of silently spending", async () => {
+    const model = new MockLanguageModelV4({ modelId: "unpriced-model", doGenerate: textResult("hi", 1, 1) });
+    const { facade: agent } = facade(model);
+    await expect(agent.run("hi")).rejects.toThrow(/no entry for model "unpriced-model"/);
+    const page = await readEvents(db.appSql, { workspaceId: WS, types: ["model.call"], limit: 10 });
+    expect(page.events.some((e) => e.payload.model === "unpriced-model")).toBe(false);
+  });
+
+  it("audits read tool calls without gating, and consequential calls with gate + action record", async () => {
+    const model = new MockLanguageModelV4({
+      modelId: "priced-model",
+      doGenerate: [TOOL_CALL, textResult("done", 10, 5)],
+    });
+    const { runId, facade: agent } = facade(model);
+    await agent.run("use the tools");
+
+    const types = (await readEvents(db.appSql, { workspaceId: WS, runId, limit: 100 })).events.map((e) => e.type);
+    expect(types).toContain("tool.call");
+    expect(types).toContain("approval.request");
+    expect(types).toContain("action.executed");
+
+    const toolCalls = (await readEvents(db.appSql, { workspaceId: WS, runId, types: ["tool.call"], limit: 100 })).events;
+    const read = toolCalls.find((e) => e.payload.tool === "read-note");
+    expect(read?.payload).toMatchObject({ riskLevel: "read", idempotencyKey: null });
+
+    const consequential = toolCalls.find((e) => e.payload.tool === "send-reply");
+    expect(consequential?.payload.riskLevel).toBe("consequential");
+    expect(consequential?.payload.idempotencyKey).toBeTruthy();
+
+    const action = (await readEvents(db.appSql, { workspaceId: WS, runId, types: ["action.executed"], limit: 10 })).events.at(-1);
+    expect(action?.payload).toMatchObject({ action: "send-reply" });
+    expect(executions).toEqual(["hi"]);
+  });
+
+  it("a rejected consequential tool call throws and executes nothing", async () => {
+    const rejectingGate = {
+      decide: async (_: ApprovalRequest): Promise<ApprovalDecision> => ({ decision: "reject", actor: "test-owner" }),
+    };
+    const model = new MockLanguageModelV4({ modelId: "priced-model", doGenerate: TOOL_CALL });
+    const { runId, facade: agent } = facade(model, rejectingGate);
+    await expect(agent.run("use the tool")).rejects.toThrow(/rejected by test-owner/);
+    expect(executions).toEqual([]);
+    const actions = await readEvents(db.appSql, { workspaceId: WS, runId, types: ["action.executed"], limit: 10 });
+    expect(actions.events).toHaveLength(0);
+  });
+});
