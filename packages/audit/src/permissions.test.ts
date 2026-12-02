@@ -13,7 +13,7 @@ beforeEach(async () => {
 }, 60_000);
 
 afterEach(async () => {
-  await db.stop();
+  await db?.stop();
 }, 60_000);
 
 describe("append-only enforcement", () => {
