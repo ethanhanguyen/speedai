@@ -7,6 +7,9 @@ import type { AuditEventRecord, AuditEventType } from "./registry.ts";
 export interface EventQuery {
   workspaceId: string;
   runId?: string | undefined;
+  /** Filter by the owning task — the only id present on EVERY event, including
+   * task.intake (runId is assigned later, at claim time). */
+  taskId?: string | undefined;
   types?: readonly AuditEventType[] | undefined;
   /** Keyset pagination: only events with seq > afterSeq. */
   afterSeq?: number | undefined;
@@ -25,6 +28,7 @@ export async function readEvents(sql: Sql, query: EventQuery): Promise<EventPage
     throw new Error(`audit: readEvents requires a positive integer limit, got ${String(query.limit)}.`);
   }
   const runClause = query.runId !== undefined ? sql` AND run_id = ${query.runId}` : sql``;
+  const taskClause = query.taskId !== undefined ? sql` AND task_id = ${query.taskId}` : sql``;
   const typeClause = query.types !== undefined && query.types.length > 0
     ? sql` AND event_type = ANY(${query.types})`
     : sql``;
@@ -33,7 +37,7 @@ export async function readEvents(sql: Sql, query: EventQuery): Promise<EventPage
   const rows = await sql`
     SELECT *
     FROM audit.audit_events
-    WHERE workspace_id = ${query.workspaceId}${runClause}${typeClause}${afterClause}
+    WHERE workspace_id = ${query.workspaceId}${runClause}${taskClause}${typeClause}${afterClause}
     ORDER BY seq ASC
     LIMIT ${query.limit}
   `;
@@ -48,21 +52,23 @@ export async function readEvents(sql: Sql, query: EventQuery): Promise<EventPage
 
 export interface ReplayQuery {
   workspaceId: string;
-  runId: string;
+  /** Replay by task id — task.intake (runId null at intake time) is part of the run. */
+  taskId: string;
   /** Page size; pass settings.audit.replayPageSize-derived values. */
   pageSize: number;
 }
 
 /**
- * Replay a run end-to-end: async generator streaming every event of the run in
- * append order, paging with keyset pagination — never materializes the whole run.
+ * Replay a run end-to-end: async generator streaming every event of the task in
+ * append order — intake through terminal state — paging with keyset pagination,
+ * never materializing the whole run.
  */
 export async function* replayRun(sql: Sql, query: ReplayQuery): AsyncGenerator<AuditEventRecord, void, undefined> {
   let afterSeq: number | undefined;
   for (;;) {
     const page = await readEvents(sql, {
       workspaceId: query.workspaceId,
-      runId: query.runId,
+      taskId: query.taskId,
       limit: query.pageSize,
       afterSeq,
     });

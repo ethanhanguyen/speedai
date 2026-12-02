@@ -62,9 +62,10 @@ describe("audit roundtrip", () => {
       "task.intake",
     ]);
 
-    // Replay run r-1 alone reconstructs exactly that run's sequence.
+    // Replay task 1 alone reconstructs exactly that run's sequence — by taskId,
+    // the one id present on every event including the intake itself.
     const replayed: string[] = [];
-    for await (const event of replayRun(db.appSql, { workspaceId: WS, runId: "r-1", pageSize: knobs.replay.pageSize })) {
+    for await (const event of replayRun(db.appSql, { workspaceId: WS, taskId: "t-1", pageSize: knobs.replay.pageSize })) {
       replayed.push(event.type);
     }
     expect(replayed).toEqual(["task.intake", "step.checkpoint", "step.checkpoint", "model.call"]);

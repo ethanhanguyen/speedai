@@ -28,6 +28,9 @@ const PayloadSchemas = {
     stepId: z.string().min(1),
     name: z.string().min(1),
     status: z.enum(["started", "completed", "failed"]),
+    // Completed steps carry their JSON-serializable result (M1c defineWorkflow) so
+    // replay reconstructs not just the trajectory but the data each step produced.
+    result: z.unknown().nullish(),
   }),
   "model.call": z.object({
     model: z.string().min(1),
@@ -89,6 +92,13 @@ const PayloadSchemas = {
   "config.changed": z.object({
     path: z.string().min(1),
     layer: z.enum(["workspace", "workflow"]),
+  }),
+  "digest.emitted": z.object({
+    periodStart: z.iso.datetime({ offset: true }),
+    periodEnd: z.iso.datetime({ offset: true }),
+    tasksProcessed: z.number().int().min(0),
+    completed: z.number().int().min(0),
+    escalated: z.number().int().min(0),
   }),
 } as const;
 
@@ -204,6 +214,11 @@ export const EVENT_REGISTRY: Record<AuditEventType, EventRegistration> = {
   "config.changed": {
     producers: ["packages/runtime (config wiring, M1b)"],
     consumers: ["apps/console#audit-explorer (M2b)"],
+    surface: "public",
+  },
+  "digest.emitted": {
+    producers: ["apps/inbox (digest workflow, M1c)"],
+    consumers: ["packages/approval#delivery (M2a)", "apps/console#daily-digest (M2b)"],
     surface: "public",
   },
 };

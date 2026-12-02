@@ -7,7 +7,7 @@ import type { ExportQuery } from "./export.ts";
 
 export interface AuditKnobs {
   append: AppendOptions;
-  replay: Omit<ReplayQuery, "workspaceId" | "runId">;
+  replay: Omit<ReplayQuery, "workspaceId" | "taskId">;
   export: Omit<ExportQuery, "workspaceId" | "from" | "to">;
 }
 
