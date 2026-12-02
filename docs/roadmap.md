@@ -1,0 +1,74 @@
+# Roadmap
+
+*Speed AI · design doc 5/5*
+
+Built in public. Milestones are sequenced so the repo is credible at every cut-line: if life
+happens after M2, the repo still stands (SDK slice + reference app + console).
+
+## M0 — Repo + positioning · *week 1* · **STATUS: done ✅**
+
+- README (done), design docs (done), MIT license, repo scaffold (TS strict, pnpm, changesets)
+- README tested on 3 target readers (1 agency owner, 1 TS dev, 1 business owner): the "80% is
+  done" promise understood in 30 seconds
+- ✅ Done: README, vision, architecture, modules, workflows, this roadmap
+- ✅ Done (M0 exec): git repo, pnpm workspace + Node 22 pin, strict tsconfig base, eslint flat
+  config with invariant rules (no-empty, no-magic-numbers, import boundaries, process.env ban),
+  knip + ts-prune, vitest, changesets, LICENSE, directory skeleton (incl. `packages/artifacts`),
+  check:* script stubs, CI workflow (actionlint-validated)
+
+## M1 — Spine slice · *weeks 2–5* · **STATUS: current**
+
+- `runtime` (DB-backed queue + checkpointed runs + AI SDK agent facade), `audit` (event log +
+  replay)
+- `apps/inbox` v0: email intake → triage workflow → run history in JSON
+- **Verify:** kill the worker mid-run; it resumes from checkpoint; full audit log reconstructs
+  the run end-to-end
+
+## M2 — Approval + console v1 · *weeks 6–9*
+
+- `approval`: persistent queue, email/Slack delivery, decision audit
+- `console` v1: simple mode (queue, approvals, digest) + power mode (run history, replay)
+- Reference app runs end-to-end: real email in → categorized, drafted, approval-gated, sent
+- **Verify:** approve from email in a fresh process after worker restart; owner with zero
+  context completes an approval unaided
+
+## M3 — Quality + cost · *weeks 10–13*
+
+- `quality`: scenario harness runner, live sampling, G/P/P graders
+- `routing`: policies + per-workspace budgets
+- Inbox app ships its first quality harness (20 seeded scenarios, deterministic graders)
+- **Verify:** PR fails CI on harness regression; sampled accuracy + spend visible in simple mode
+
+## M4 — Reference app hardening + deploy story · *weeks 14–17*
+
+- `connect` v1 (email adapter to production quality), `memory` (engagement scope)
+- `docker compose up` full-stack deploy; multi-workspace isolation
+- **Verify:** two workspaces, one deployment, zero cross-leakage; fresh deploy < 15 minutes
+
+## M5 — Workflow packs · *weeks 18–22*
+
+- `workflows/dealflow` and `workflows/contracts` built on the SDK, each with its harness
+- Pack scaffolding CLI (`pnpm create speedai`) so agencies can spin up customizations
+- **Verify:** a developer who has never seen the repo ships a customized pack in under a day
+  using only docs
+
+## M6 — Launch · *weeks 23–26*
+
+- Launch post: "The 80% of every agent project nobody writes twice" — with the reference app,
+  the console demo, and the audit/replay story as evidence
+- Demo video: owner approving via email; power-mode replay of the same action
+- HN, r/LangChain, TS/AI X, agency communities (their channels: indie consultants, AI-agency slacks)
+- **Verify:** launch-week targets (500 stars week 1); weekly iteration for 8 weeks
+
+## M7 — Funnel layer · *ongoing post-launch*
+
+- Agency-focused artifacts: project-template gallery, client-proposal one-pagers, ROI framing
+  ("what your 80% costs to build badly"), pilot-intake path
+- **Verify:** 10+ qualified inbound conversations; 3+ agency case studies
+
+## Principles of sequencing
+
+1. **Spine before surface.** Runtime + audit before console polish; approval before quality.
+2. **The reference app is the test.** Every SDK feature lands only when the inbox app uses it for real.
+3. **Verify gates are demos in disguise.** Each milestone's verification is a launch asset.
+4. **Every milestone leaves the repo launchable.**
