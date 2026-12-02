@@ -1,0 +1,97 @@
+// loadSettings — the only sanctioned way to obtain settings.
+// Precedence: package defaults → env (secrets/DSNs only) → workspace → workflow.
+// Validation happens at load; errors name the offending path and the layer it came from.
+import { OverridesSchema, SECRET_ENV, SettingsSchema, type ConfigChange, type LoadedSettings, type SettingsOverrides } from "./schema.ts";
+
+export interface LoadScope {
+  /**
+   * Environment mapping for secrets/DSNs. Defaults to process.env — this file is the
+   * single place in the SDK allowed to read it (invariant 3, lint-enforced).
+   */
+  env?: Record<string, string | undefined>;
+  /** Workspace-level overrides; beat package defaults, lose to workflow overrides. */
+  workspace?: SettingsOverrides;
+  /** Workflow-level overrides; highest precedence. */
+  workflow?: SettingsOverrides;
+}
+
+type Layer = "workspace" | "workflow";
+
+/** Raw (pre-schema) scan so the secret error is actionable, not a generic key rejection. */
+function rejectSecretsInOverrides(overrides: unknown, layer: Layer): void {
+  if (typeof overrides !== "object" || overrides === null || !("db" in overrides)) {
+    return;
+  }
+  throw new Error(
+    `settings.db: secrets and DSNs may only come from env (${Object.values(SECRET_ENV).join(", ")}); found in ${layer} override — remove it from the override.`,
+  );
+}
+
+function parseOverrides(overrides: SettingsOverrides, layer: Layer): SettingsOverrides {
+  const result = OverridesSchema.safeParse(overrides);
+  if (!result.success) {
+    const details = result.error.issues
+      .map((issue) => `settings.${issue.path.join(".")}: ${issue.message} (source: ${layer} override)`)
+      .join("; ");
+    throw new Error(`Invalid settings overrides — ${details}`);
+  }
+  return result.data;
+}
+
+function loadSecrets(env: Record<string, string | undefined>): Record<string, string> {
+  const secrets: Record<string, string> = {};
+  for (const [path, varName] of Object.entries(SECRET_ENV)) {
+    const value = env[varName];
+    if (typeof value !== "string" || value.length === 0) {
+      throw new Error(`settings.${path}: required secret is missing — set ${varName} in the environment. Secrets never live in config files (invariant 3).`);
+    }
+    secrets[path] = value;
+  }
+  return secrets;
+}
+
+function recordChanges(patch: Record<string, unknown> | undefined, layer: Layer, changes: ConfigChange[], section: string): void {
+  if (!patch) {
+    return;
+  }
+  for (const key of Object.keys(patch)) {
+    if (patch[key] !== undefined) {
+      changes.push({ path: `${section}.${key}`, layer });
+    }
+  }
+}
+
+export function loadSettings(scope: LoadScope = {}): LoadedSettings {
+  const env = scope.env ?? process.env;
+  const changes: ConfigChange[] = [];
+
+  rejectSecretsInOverrides(scope.workspace, "workspace");
+  rejectSecretsInOverrides(scope.workflow, "workflow");
+  const workspace: SettingsOverrides | undefined = scope.workspace ? parseOverrides(scope.workspace, "workspace") : undefined;
+  const workflow: SettingsOverrides | undefined = scope.workflow ? parseOverrides(scope.workflow, "workflow") : undefined;
+
+  // Merge override layers (workflow wins over workspace; zod defaults fill the rest),
+  // recording which layer supplied each explicit value.
+  const log = { ...workspace?.log, ...workflow?.log };
+  const audit = { ...workspace?.audit, ...workflow?.audit };
+  recordChanges(workspace?.log, "workspace", changes, "log");
+  recordChanges(workspace?.audit, "workspace", changes, "audit");
+  recordChanges(workflow?.log, "workflow", changes, "log");
+  recordChanges(workflow?.audit, "workflow", changes, "audit");
+
+  const candidate = {
+    db: { url: loadSecrets(env)["db.url"] ?? "" },
+    log,
+    audit,
+  };
+
+  const result = SettingsSchema.safeParse(candidate);
+  if (!result.success) {
+    const details = result.error.issues
+      .map((issue) => `settings.${issue.path.join(".")}: ${issue.message} (source: merged settings)`)
+      .join("; ");
+    throw new Error(`Invalid settings — ${details}`);
+  }
+
+  return { settings: result.data, changes };
+}
