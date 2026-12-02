@@ -32,6 +32,22 @@ happens after M2, the repo still stands (SDK slice + reference app + console).
   Gates: lint · typecheck · 23 tests · knip · check:wiring all green (embedded-Postgres test
   harness, no Docker required).
 
+- ✅ Done (M1b exec): `packages/runtime` — durable executor on DBOS Transact (`@dbos-inc/dbos-sdk`
+  v5): MockTrigger intake → `task.intake`; DB-backed queue with priority, atomic claims and
+  config-driven per-workspace concurrency; checkpointed steps emitting `step.checkpoint` from
+  inside the checkpoint (replay-safe); config-mapped step retries, exhaustion → `escalation.raised`
+  + owner-notification hook (delivery = M2a); deterministic run ids (`run_<task id>`) and
+  workflow ids; startup reconciliation for claimed-but-never-started and errored runs; AI SDK
+  `ToolLoopAgent` facade emitting `model.call` (tokens + USD from a versioned config price
+  table; unpriced models fail loudly) and `tool.call`; consequential tools pass the
+  `ApprovalGate` hook point (auto-approve stub until M2a) and run under idempotency keys
+  (`runtime.tool_executions`, execute-once under forced double delivery). `config.changed`
+  emitted per loaded-settings change. Kill-the-worker gate: SIGKILL mid-step → restart in a
+  fresh process → resume from last checkpoint, audit log reconstructs the run, 5×/run zero
+  flakes. check:silence is now a real check (no console logging, no empty catches,
+  failure-path events declared). Gates: lint · typecheck · 42 tests · knip · check:wiring
+  (registry + runtime tables) · check:silence all green.
+
 ## M2 — Approval + console v1 · *weeks 6–9*
 
 - `approval`: persistent queue, email/Slack delivery, decision audit

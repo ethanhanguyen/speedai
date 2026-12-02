@@ -2,12 +2,12 @@
 // concurrency cap (config), atomic claim, and the task.intake audit event.
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import { readEvents } from "@speedai/audit";
+import { createLogger } from "@speedai/config";
 import type { RuntimeTestDb } from "./testing.ts";
 import { createRuntimeTestDb, testSettings } from "./testing.ts";
 import { MockTrigger } from "./intake.ts";
 import { claimQueuedTasks } from "./queue.ts";
 import { runtimeKnobs } from "./knobs.ts";
-import { createLogger } from "@speedai/config";
 
 let db: RuntimeTestDb;
 let log = createLogger({ log: { level: "error" } }, { workspaceId: "test" });

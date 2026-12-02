@@ -4,7 +4,7 @@
 //   dead    -> M1a+ (knip/ts-prune replace this stub once packages export code)
 //   surface -> M2b (console projection coverage)
 //   config  -> M3 (magic-value audit)
-//   silence -> M1b (audit-event coverage of retries/escalations)
+//   silence -> real implementation since M1b: scripts/check-silence.mjs
 // Each stub exits 0 until the real check exists, so CI stays green.
 
 const checks = new Set(["wiring", "dead", "surface", "config", "silence"]);

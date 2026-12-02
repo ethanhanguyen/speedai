@@ -13,8 +13,13 @@ export interface QueuedTask {
   title: string;
   payload: Record<string, unknown>;
   priority: number;
-  /** Set atomically at claim time: `run_<task id>` — deterministic across recovery. */
+  /** Set atomically at claim time via runIdFor — deterministic across recovery. */
   runId: string;
+}
+
+/** The canonical run id for a task: `run_<task id>`, assigned at claim time. */
+export function runIdFor(taskId: string): string {
+  return `run_${taskId}`;
 }
 
 export interface ClaimOptions {
@@ -74,20 +79,20 @@ export async function claimQueuedTasks(sql: Sql, options: ClaimOptions): Promise
     UPDATE runtime.tasks
     SET status = 'running', run_id = 'run_' || id::text
     WHERE id = ANY(${selected}::uuid[]) AND status = 'queued'
-    RETURNING id, workspace_id, trigger, title, payload, priority, run_id
+    RETURNING id, workspace_id, trigger, title, payload, priority
   `;
 
   // UPDATE ... RETURNING order is physical, not the candidate order — restore the
   // priority/FIFO order the claim promised.
   const rank = new Map(selected.map((id, index) => [id, index]));
-  const claimed = (claimedRows as unknown as (TaskRow & { payload: Record<string, unknown>; run_id: string })[]).map((row) => ({
+  const claimed = (claimedRows as unknown as (TaskRow & { payload: Record<string, unknown> })[]).map((row) => ({
     id: row.id,
     workspaceId: row.workspace_id,
     trigger: row.trigger as TaskTrigger,
     title: row.title,
     payload: row.payload,
     priority: row.priority,
-    runId: row.run_id,
+    runId: runIdFor(row.id),
   }));
   return claimed.sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
 }

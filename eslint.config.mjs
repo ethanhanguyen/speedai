@@ -6,7 +6,7 @@ import globals from "globals";
 import importPlugin from "eslint-plugin-import";
 import tseslint from "typescript-eslint";
 
-const domainDirs = ["packages/audit/**", "packages/approval/**", "packages/quality/**", "packages/routing/**"];
+const domainDirs = ["packages/audit/**", "packages/approval/**", "packages/quality/**", "packages/routing/**", "packages/runtime/**"];
 
 export default tseslint.config(
   {
@@ -52,7 +52,12 @@ export default tseslint.config(
   {
     // Test infrastructure and test files assert concrete values; they are not
     // domain thresholds (which must live in packages/config).
-    files: ["**/*.test.ts", "packages/audit/src/testing.ts"],
+    files: [
+      "**/*.test.ts",
+      "packages/audit/src/testing.ts",
+      "packages/runtime/src/testing.ts",
+      "packages/runtime/test/**",
+    ],
     rules: {
       "no-magic-numbers": "off",
     },
@@ -81,9 +86,11 @@ export default tseslint.config(
     },
   },
   {
-    // Invariant 3 — no direct process.env reads outside packages/config.
+    // Invariant 3 — no direct process.env reads outside packages/config. Test files
+    // and test fixtures bootstrap their own environment (spawning workers, harness
+    // DSNs); production code paths may not.
     files: ["{packages,apps,workflows}/**/*.ts"],
-    ignores: ["packages/config/**/*.ts"],
+    ignores: ["packages/config/**/*.ts", "**/*.test.ts", "packages/runtime/test/**"],
     rules: {
       "no-restricted-syntax": [
         "error",

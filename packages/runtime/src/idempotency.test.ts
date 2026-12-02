@@ -1,10 +1,10 @@
 // Idempotency tests: forced double-delivery of a consequential tool call executes
 // the effect exactly once; a claim left NULL by a crashed attempt re-executes.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createLogger } from "@speedai/config";
 import type { RuntimeTestDb } from "./testing.ts";
 import { createRuntimeTestDb } from "./testing.ts";
 import { argsDigest, executeIdempotent, idempotencyKey } from "./idempotency.ts";
-import { createLogger } from "@speedai/config";
 
 let db: RuntimeTestDb;
 const log = createLogger({ log: { level: "error" } }, { workspaceId: "test" });

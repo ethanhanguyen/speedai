@@ -10,13 +10,13 @@
 //   never lost.
 // - runId is assigned atomically at claim time (`run_<task id>`) and travels inside
 //   the checkpointed workflow input, so a recovered run keeps its identity.
+import { join } from "node:path";
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import { runMigrations, type AuditEventInput } from "@speedai/audit";
 import { createLogger, type Logger, type Settings } from "@speedai/config";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
-import { join } from "node:path";
 import type { Sql } from "postgres";
-import { createAgentFacade } from "./agent.ts";
+import { createAgentFacade, type AgentFacade } from "./agent.ts";
 import { emitEvent } from "./events.ts";
 import { MockTrigger, type TaskIntake } from "./intake.ts";
 import { runtimeKnobs, type RuntimeKnobs } from "./knobs.ts";
@@ -59,10 +59,6 @@ export interface TaskPayloadView {
   trigger: QueuedTask["trigger"];
   title: string;
   payload: Record<string, unknown>;
-}
-
-export interface AgentFacade {
-  run(prompt: string): Promise<{ text: string }>;
 }
 
 export interface TaskContext {
@@ -146,9 +142,9 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       escalated = true;
       await DBOS.runStep(
         async () => {
-          const channels = await notifier.notify({ workspaceId: task.workspaceId, taskId: task.id, runId, reason, attempt: maxAttempts });
+          const delivery = await notifier.notify({ workspaceId: task.workspaceId, taskId: task.id, runId, reason, attempt: maxAttempts });
           await emitTask("task.state", { from: "running", to: "escalated", reason });
-          await emitTask("escalation.raised", { reason, attempt: maxAttempts, notified: channels });
+          await emitTask("escalation.raised", { reason, attempt: maxAttempts, notified: delivery.channels });
           await sql`UPDATE runtime.tasks SET status = 'escalated' WHERE id = ${task.id}::uuid AND status = 'running'`;
         },
         { name: `escalate:${stepName}` },
@@ -239,7 +235,19 @@ export function createRuntime(options: RuntimeOptions): Runtime {
 
   const dispatchLoop = async (): Promise<void> => {
     while (!stopping.value) {
-      const tasks = await claimQueuedTasks(sql, knobs.queue);
+      let tasks: QueuedTask[] = [];
+      try {
+        tasks = await claimQueuedTasks(sql, knobs.queue);
+      } catch (err) {
+        // A shutdown racing a poll surfaces here — log and exit cleanly, never silently.
+        if (stopping.value) {
+          hostLog.info({ err }, "dispatch poll aborted by shutdown");
+          return;
+        }
+        hostLog.error({ err }, "dispatch poll failed — retrying next interval");
+        await sleep(knobs.queue.pollIntervalMs, stopping);
+        continue;
+      }
       for (const task of tasks) {
         hostLog.info({ taskId: task.id, workspaceId: task.workspaceId, priority: task.priority }, "task claimed — starting durable run");
         try {

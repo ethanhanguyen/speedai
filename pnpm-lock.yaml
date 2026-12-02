@@ -89,6 +89,9 @@ importers:
 
   packages/runtime:
     dependencies:
+      '@ai-sdk/provider':
+        specifier: 4.0.40
+        version: 4.0.40
       '@dbos-inc/dbos-sdk':
         specifier: ^5.7.0
         version: 5.7.0
@@ -111,9 +114,6 @@ importers:
       '@types/node':
         specifier: ^22.20.7
         version: 22.20.7
-      embedded-postgres:
-        specifier: 17.12.0-beta.19
-        version: 17.12.0-beta.19
       typescript:
         specifier: ^5.9.3
         version: 5.9.3

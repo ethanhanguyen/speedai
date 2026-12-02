@@ -22,6 +22,8 @@ export interface AuditTestDb {
   adminSql: Sql;
   /** DSN for the app role — shape of what settings.db.url carries in production. */
   appUrl: string;
+  /** DSN for the migration/admin role (superuser in the embedded cluster). */
+  adminUrl: string;
   stop(): Promise<void>;
 }
 
@@ -53,6 +55,7 @@ export async function createAuditTestDb(): Promise<AuditTestDb> {
 
   return {
     adminSql,
+    adminUrl,
     appSql,
     appUrl,
     stop: async () => {

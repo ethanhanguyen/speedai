@@ -2,6 +2,7 @@
 // pass the approval gate (hook point stubbed until M2a) and run under an
 // idempotency key (at-least-once delivery, execute-once).
 import { randomUUID } from "node:crypto";
+import type { AuditEventInput } from "@speedai/audit";
 import type { Logger } from "@speedai/config";
 import type { Sql } from "postgres";
 import { z } from "zod";
@@ -85,7 +86,7 @@ export async function callTool<TArgs, TOut>(deps: ToolCallDeps, spec: ToolSpec<T
   }
   const digest = argsDigest(args);
   const { workspaceId, taskId, runId } = deps.bindings;
-  const emit = (type: Parameters<typeof emitEvent>[3]["type"], payload: unknown) =>
+  const emit = (type: AuditEventInput["type"], payload: unknown) =>
     emitEvent(deps.sql, deps.knobs.audit.batchSize, deps.log, {
       type,
       payload: payload as never,

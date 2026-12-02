@@ -22,7 +22,7 @@ export interface RuntimeTestDb {
   adminSql: Sql;
   /** App-role DSN — the shape settings.db.url carries in production. */
   appUrl: string;
-  /** DBOS system-database DSN (superuser) — the shape settings.db.dbosSystemUrl carries. */
+  /** Admin DSN — the shape settings.db.dbosSystemUrl carries (DBOS owns its schema). */
   dbosSystemUrl: string;
   stop(): Promise<void>;
 }
@@ -31,7 +31,9 @@ export async function createRuntimeTestDb(): Promise<RuntimeTestDb> {
   const auditDb = await createAuditTestDb();
   await auditDb.adminSql.unsafe(`CREATE DATABASE ${DBOS_SYSTEM_DB}`);
 
-  const dbosSystemUrl = withDatabaseName(auditDb.appUrl, DBOS_SYSTEM_DB);
+  // DBOS needs schema-creating rights on its system database — the migration role's
+  // DSN (admin in the embedded cluster) is the shape of dbosSystemUrl in production.
+  const dbosSystemUrl = withDatabaseName(auditDb.adminUrl, DBOS_SYSTEM_DB);
   await runMigrations(auditDb.adminSql, {
     schema: "runtime",
     ledgerTable: "migrations",

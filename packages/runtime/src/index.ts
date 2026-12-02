@@ -18,7 +18,6 @@ export {
 export {
   createRuntime,
   loggingOwnerNotifier,
-  type AgentFacade,
   type OwnerNotice,
   type OwnerNotifier,
   type Runtime,

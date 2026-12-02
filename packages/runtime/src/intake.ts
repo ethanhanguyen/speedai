@@ -30,7 +30,7 @@ export interface TaskIntake {
   submit(input: TaskInput): Promise<IntakeResult>;
 }
 
-export interface IntakeDeps {
+interface IntakeDeps {
   sql: Sql;
   knobs: RuntimeKnobs;
   log: Logger;
