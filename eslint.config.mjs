@@ -50,6 +50,14 @@ export default tseslint.config(
     },
   },
   {
+    // Test infrastructure and test files assert concrete values; they are not
+    // domain thresholds (which must live in packages/config).
+    files: ["**/*.test.ts", "packages/audit/src/testing.ts"],
+    rules: {
+      "no-magic-numbers": "off",
+    },
+  },
+  {
     // Invariant 6 — import boundaries: SDK packages never import apps or workflows.
     files: ["packages/**/*.ts"],
     rules: {

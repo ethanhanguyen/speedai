@@ -23,6 +23,14 @@ happens after M2, the repo still stands (SDK slice + reference app + console).
 - `apps/inbox` v0: email intake → triage workflow → run history in JSON
 - **Verify:** kill the worker mid-run; it resumes from checkpoint; full audit log reconstructs
   the run end-to-end
+- ✅ Done (M1a exec): `packages/config` (zod precedence chain: defaults → env secrets/DSNs only
+  → workspace → workflow; secret-in-override rejected; actionable load errors), `packages/audit`
+  (14-event registry with producers/consumers/surface flags, append-only Postgres writer with
+  app-role INSERT/SELECT-only permissions, keyset-paged reader + streaming replay iterator,
+  JSONL export, ordered SQL migrations with workspace_id on day one, check:wiring engine:
+  orphan/drift/coverage), pino logger helper with workspace/task/run bindings + secret redaction.
+  Gates: lint · typecheck · 23 tests · knip · check:wiring all green (embedded-Postgres test
+  harness, no Docker required).
 
 ## M2 — Approval + console v1 · *weeks 6–9*
 

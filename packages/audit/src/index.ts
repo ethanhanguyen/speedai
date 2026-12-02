@@ -1,1 +1,9 @@
-// Scaffold placeholder — populated in a later milestone.
+export * from "./registry.ts";
+export * from "./columns.ts";
+export * from "./connect.ts";
+export * from "./writer.ts";
+export * from "./reader.ts";
+export * from "./export.ts";
+export * from "./migrate.ts";
+export * from "./wiring.ts";
+export * from "./options.ts";

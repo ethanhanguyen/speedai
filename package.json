@@ -12,7 +12,7 @@
     "lint": "eslint .",
     "typecheck": "pnpm -r run typecheck",
     "test": "vitest run",
-    "check:wiring": "node scripts/check-stub.mjs wiring",
+    "check:wiring": "vitest run packages/audit/src/wiring.check.test.ts",
     "check:dead": "node scripts/check-stub.mjs dead",
     "check:surface": "node scripts/check-stub.mjs surface",
     "check:config": "node scripts/check-stub.mjs config",
