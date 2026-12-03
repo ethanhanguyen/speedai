@@ -54,7 +54,8 @@ describe("stepsPresentGrader (process)", () => {
   });
 
   it("fails when a required step never completed", async () => {
-    const result = await grader.grade({ scenario: { id: "s1", expected: {} }, transcript: [transcript()[0]!, transcript()[1]!] });
+    const partial = transcript().slice(0, 2);
+    const result = await grader.grade({ scenario: { id: "s1", expected: {} }, transcript: partial });
     expect(result.passed).toBe(false);
     expect(result.detail).toContain('"classify"');
   });

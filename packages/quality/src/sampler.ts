@@ -11,7 +11,7 @@
 import { appendEvents, readEvents, type AuditEventRecord } from "@speedai/audit";
 import { parseDurationMs, type Logger, type Settings } from "@speedai/config";
 import type { Sql } from "postgres";
-import { asTyped, type Grader, type GraderVerdict } from "./graders.ts";
+import { asTypedEvents, type Grader, type GraderVerdict } from "./graders.ts";
 import { evalVerdictEvent } from "./harness.ts";
 
 export interface SamplingSpec {
@@ -47,14 +47,19 @@ export interface SamplingPassResult {
   truncated: boolean;
 }
 
+// FNV-1a 32-bit constants — the hash that makes sampling deterministic per run id.
+const FNV_OFFSET_BASIS = 0x811c9dc5;
+const FNV_PRIME = 0x01000193;
+const UINT32_SPAN = 0x1_0000_0000;
+
 /** FNV-1a (32-bit) — deterministic sampling decision per run id. */
 function sampleUnit(runKey: string): number {
-  let hash = 0x811c9dc5;
+  let hash = FNV_OFFSET_BASIS;
   for (let index = 0; index < runKey.length; index++) {
     hash ^= runKey.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
+    hash = Math.imul(hash, FNV_PRIME);
   }
-  return (hash >>> 0) / 0x1_0000_0000;
+  return (hash >>> 0) / UINT32_SPAN;
 }
 
 /**
@@ -78,19 +83,19 @@ async function sampleWorkflow(deps: LiveSamplerDeps, workflow: SampledWorkflow):
   // Workflow attribution comes from task.intake (which now carries the workflow
   // name) — the log alone answers "which workflow ran here".
   const workflowTasks = new Set<string>();
-  for (const event of asTyped(events)) {
+  for (const event of asTypedEvents(events)) {
     if (event.type === "task.intake" && event.payload.workflow === workflow.name && event.taskId !== null) {
       workflowTasks.add(event.taskId);
     }
   }
   const completed = new Set<string>();
-  for (const event of asTyped(events)) {
+  for (const event of asTypedEvents(events)) {
     if (event.type === "task.state" && event.payload.to === "completed" && event.taskId !== null && workflowTasks.has(event.taskId)) {
       completed.add(event.taskId);
     }
   }
   const alreadySampled = new Set<string>();
-  for (const event of asTyped(events)) {
+  for (const event of asTypedEvents(events)) {
     if (event.type === "eval.verdict" && event.taskId !== null && workflowTasks.has(event.taskId)) {
       alreadySampled.add(event.taskId);
     }

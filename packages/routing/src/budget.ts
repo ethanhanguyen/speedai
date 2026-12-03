@@ -4,10 +4,14 @@
 // no parallel spend state exists. The log-derived cooldown (same mechanism as
 // the drift monitor) means a restart can re-notify but can never silently lose
 // a budget breach.
-import { appendEvents, readEvents, type AuditEventInput } from "@speedai/audit";
+import { appendEvents, asTypedEvents, readEvents, type AuditEventInput } from "@speedai/audit";
 import { parseDurationMs, type Logger, type Settings } from "@speedai/config";
 import type { Sql } from "postgres";
 import { budgetFor, type RoutingKnobs } from "./policies.ts";
+
+// Presentation constant for alert messages — formatting, not a threshold.
+const USD_ALERT_DECIMALS = 2;
+const MS_PER_DAY = 86_400_000;
 
 /** Alert kinds the budget monitor raises — exported constants, not inline literals. */
 export const BUDGET_SOFT_ALERT_KIND = "budget.soft";
@@ -52,7 +56,6 @@ export function createBudgetMonitor(deps: BudgetMonitorDeps): BudgetController {
     pollIntervalMs: deps.settings.routing.pollIntervalMs,
     maxScanEvents: deps.settings.quality.maxScanEvents,
   };
-  const cooldownMs = parseCooldown(deps.settings);
   let last: BudgetStatus[] = [];
   let lastRunAt = 0;
 
@@ -76,9 +79,9 @@ export function createBudgetMonitor(deps: BudgetMonitorDeps): BudgetController {
       };
       results.push(status);
       if (status.hardBreached) {
-        await raise(deps, { workspaceId, kind: BUDGET_HARD_ALERT_KIND, severity: "critical", scope: workspaceId, message: `workspace "${workspaceId}" spend $${spendUsd.toFixed(2)} reached its hard cap $${String(budget.hardUsd)} — new runs are held until the budget window resets` });
+        await raise(deps, { workspaceId, kind: BUDGET_HARD_ALERT_KIND, severity: "critical", scope: workspaceId, message: `workspace "${workspaceId}" spend $${spendUsd.toFixed(USD_ALERT_DECIMALS)} reached its hard cap $${String(budget.hardUsd)} — new runs are held until the budget window resets` });
       } else if (status.softBreached) {
-        await raise(deps, { workspaceId, kind: BUDGET_SOFT_ALERT_KIND, severity: "warning", scope: workspaceId, message: `workspace "${workspaceId}" spend $${spendUsd.toFixed(2)} crossed its soft cap $${String(budget.softUsd)} of $${String(budget.hardUsd)}` });
+        await raise(deps, { workspaceId, kind: BUDGET_SOFT_ALERT_KIND, severity: "warning", scope: workspaceId, message: `workspace "${workspaceId}" spend $${spendUsd.toFixed(USD_ALERT_DECIMALS)} crossed its soft cap $${String(budget.softUsd)} of $${String(budget.hardUsd)}` });
       }
     }
     last = results;
@@ -101,15 +104,13 @@ export function createBudgetMonitor(deps: BudgetMonitorDeps): BudgetController {
   };
 }
 
-function parseCooldown(settings: Settings): number {
-  return parseDurationMs(settings.quality.alertCooldown);
-}
+
 
 /** Longest budget window among managed budgets — one scan covers every window. */
 function maxWindowMs(knobs: RoutingKnobs): number {
   const windows = Object.values(knobs.budgets).map((budget) => budget.windowDays);
   const days = windows.length > 0 ? Math.max(...windows) : 0;
-  return days * 86_400_000;
+  return days * MS_PER_DAY;
 }
 
 /** Cooldown identity shared with the drift monitor's scheme: kind + scope. */
@@ -137,7 +138,7 @@ async function raise(deps: BudgetMonitorDeps, alert: { workspaceId: string; kind
 }
 
 function cooldownMsOf(deps: BudgetMonitorDeps): number {
-  return parseCooldown(deps.settings);
+  return parseDurationMs(deps.settings.quality.alertCooldown);
 }
 
 /** Same-kind/scope alerts inside the cooldown window, read from the log — no parallel alert state. */
@@ -147,8 +148,8 @@ async function recentAlertKeys(deps: BudgetMonitorDeps, workspaceId: string, coo
   let afterSeq: number | undefined;
   for (;;) {
     const page = await readEvents(deps.sql, { workspaceId, types: ["alert.raised"], limit: deps.settings.audit.replayPageSize, afterSeq });
-    for (const event of page.events) {
-      if (event.occurredAt >= since) {
+    for (const event of asTypedEvents(page.events)) {
+      if (event.type === "alert.raised" && event.occurredAt >= since) {
         keys.add(cooldownKey(event.payload.kind, event.payload.scope ?? ""));
       }
     }
@@ -168,8 +169,8 @@ async function spendSince(deps: BudgetMonitorDeps, workspaceId: string, sinceIso
   let afterSeq: number | undefined;
   for (;;) {
     const page = await readEvents(deps.sql, { workspaceId, types: ["model.call"], limit: deps.settings.audit.replayPageSize, afterSeq });
-    for (const event of page.events) {
-      if (event.occurredAt >= sinceIso) {
+    for (const event of asTypedEvents(page.events)) {
+      if (event.type === "model.call" && event.occurredAt >= sinceIso) {
         spend += event.payload.usdCost;
       }
     }

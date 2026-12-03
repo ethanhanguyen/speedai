@@ -2,7 +2,7 @@
 // and the priced-model startup gate. Pure functions — no database needed.
 import { describe, expect, it } from "vitest";
 import { loadSettings } from "@speedai/config";
-import { assertPricedModels, budgetFor, resolveRouting, routingKnobs } from "./policies.ts";
+import { assertPricedModels, budgetFor, resolveRouting, routingKnobs, type RoutingKnobs } from "./policies.ts";
 
 function knobs() {
   const { settings } = loadSettings({
@@ -55,7 +55,7 @@ describe("budgetFor", () => {
   });
 
   it("returns null when neither the workspace nor the fallback is configured", () => {
-    const unguarded = { ...knobsValue, budgets: { ws1: knobsValue.budgets["ws1"]! } };
+    const unguarded: RoutingKnobs = { ...knobsValue, budgets: { ws1: { softUsd: 1, hardUsd: 2, windowDays: 7 } } };
     expect(budgetFor(unguarded, "other")).toBeNull();
   });
 });

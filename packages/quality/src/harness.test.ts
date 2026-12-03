@@ -72,9 +72,9 @@ describe("runHarness (against the real log)", () => {
     // The verdicts the harness emitted are in the log — one per grader per scenario.
     const page = await (await import("@speedai/audit")).readEvents(db.appSql, { workspaceId: "ws", types: ["eval.verdict"], limit: 100 });
     expect(page.events).toHaveLength(4);
-    const harnessVerdicts = page.events.filter((e) => e.payload.scenarioId !== null);
+    const harnessVerdicts = page.events.filter((e) => (e.payload as { scenarioId?: string }).scenarioId !== undefined);
     expect(harnessVerdicts).toHaveLength(4);
-    expect(harnessVerdicts.every((e) => e.payload.passed === (e.payload.grader === "process"))).toBe(true);
+    expect(harnessVerdicts.every((e) => (e.payload as { passed: boolean; grader: string }).passed === ((e.payload as { grader: string }).grader === "process"))).toBe(true);
   });
 });
 

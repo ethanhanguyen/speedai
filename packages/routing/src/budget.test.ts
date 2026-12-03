@@ -53,7 +53,7 @@ async function seedSpend(workspaceId: string, usdCost: number, msAgo: number): P
 
 async function alerts(workspaceId: string): Promise<{ kind: string; scope: string | null; severity: string }[]> {
   const page = await readEvents(db.appSql, { workspaceId, types: ["alert.raised"], limit: 100 });
-  return page.events.map((e) => ({ kind: e.payload.kind, scope: e.payload.scope ?? null, severity: e.payload.severity }));
+  return page.events.map((e) => e.payload as { kind: string; scope?: string | null; severity: string }).map((payload) => ({ kind: payload.kind, scope: payload.scope ?? null, severity: payload.severity }));
 }
 
 describe("createBudgetMonitor", () => {

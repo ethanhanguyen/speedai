@@ -141,6 +141,19 @@ export interface AuditEventRecord<T extends AuditEventType = AuditEventType> {
 
 export type EventSurface = "public" | "internal";
 
+/**
+ * The event stream as a discriminated union. `AuditEventRecord`'s payload union
+ * collapses because its `type` field spans all types; consumers that switch over
+ * event types (graders, projections) re-establish discrimination through this
+ * alias — one definition in the package that owns the registry.
+ */
+export type TypedAuditEvent = { [K in AuditEventType]: AuditEventRecord<K> }[AuditEventType];
+
+/** Cast helper at the consumption boundary (runtime-identical; type-level only). */
+export function asTypedEvents(events: readonly AuditEventRecord[]): readonly TypedAuditEvent[] {
+  return events as readonly TypedAuditEvent[];
+}
+
 export interface EventRegistration {
   /** Modules that emit this event type. */
   producers: readonly string[];

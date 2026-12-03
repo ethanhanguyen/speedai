@@ -3,11 +3,15 @@
 // emits eval.verdict for every verdict (the same event type the live sampler
 // emits — one grading vocabulary, invariants 1 and 2), and captures cost and
 // latency per scenario. The evaluate() gate is what CI fails on.
-import { appendEvents, readEvents, type AuditEventInput, type AuditEventRecord } from "@speedai/audit";
+import { appendEvents, asTypedEvents, readEvents, type AuditEventInput, type AuditEventRecord } from "@speedai/audit";
 import { createLogger, type Logger, type Settings } from "@speedai/config";
 import type { Sql } from "postgres";
-import { asTyped, type Grader, type GraderVerdict } from "./graders.ts";
+import { type Grader, type GraderVerdict } from "./graders.ts";
 import type { Scenario } from "./scenarios.ts";
+
+// Report-format precision — presentation, not domain thresholds (costs and
+// gates themselves come from settings). Shared with the drift monitor's messages.
+export const USD_REPORT_DECIMALS = 4;
 
 /** One grading vocabulary for harness and live sampler (registry: eval.verdict). */
 export function evalVerdictEvent(deps: { workspaceId: string; taskId: string; grader: string; verdict: GraderVerdict; scenarioId?: string | null }): AuditEventInput {
@@ -122,10 +126,10 @@ export function evaluateHarness(report: HarnessReport, deps: { minAccuracy: numb
   if (report.accuracy === null) {
     failures.push("harness ran zero scenarios — a gate with no data is not a pass");
   } else if (report.accuracy < deps.minAccuracy) {
-    failures.push(`accuracy ${report.accuracy.toFixed(4)} below the configured minimum ${String(deps.minAccuracy)}`);
+    failures.push(`accuracy ${report.accuracy.toFixed(USD_REPORT_DECIMALS)} below the configured minimum ${String(deps.minAccuracy)}`);
   }
   if (report.costPerScenarioUsd > deps.maxCostPerScenarioUsd) {
-    failures.push(`cost per scenario $${report.costPerScenarioUsd.toFixed(4)} above the configured maximum $${String(deps.maxCostPerScenarioUsd)}`);
+    failures.push(`cost per scenario $${report.costPerScenarioUsd.toFixed(USD_REPORT_DECIMALS)} above the configured maximum $${String(deps.maxCostPerScenarioUsd)}`);
   }
   return { ok: failures.length === 0, failures };
 }
@@ -146,15 +150,16 @@ async function replayTranscript(sql: Sql, settings: Settings, workspaceId: strin
 
 /** model.call USD total for a transcript — grading input from the log (invariant: never self-reported). */
 export function costOf(transcript: readonly AuditEventRecord[]): number {
-  return asTyped(transcript).reduce((sum, event) => (event.type === "model.call" ? sum + event.payload.usdCost : sum), 0);
+  return asTypedEvents(transcript).reduce((sum, event) => (event.type === "model.call" ? sum + event.payload.usdCost : sum), 0);
 }
 
 /** intake → last observed event, from log timestamps; falls back to wall clock when the log has one event. */
 function latencyOf(transcript: readonly AuditEventRecord[], startedAt: number): number {
-  if (transcript.length < 2) {
+  const first = transcript[0];
+  const last = transcript.at(-1);
+  // A single-event transcript has no duration to measure — wall clock since start.
+  if (first === undefined || last === undefined || last === first) {
     return Date.now() - startedAt;
   }
-  const first = Date.parse(transcript[0]!.occurredAt);
-  const last = Date.parse(transcript[transcript.length - 1]!.occurredAt);
-  return Math.max(0, last - first);
+  return Math.max(0, Date.parse(last.occurredAt) - Date.parse(first.occurredAt));
 }

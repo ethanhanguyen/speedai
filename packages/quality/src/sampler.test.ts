@@ -60,7 +60,7 @@ describe("runSamplingPass", () => {
 
     const page = await (await import("@speedai/audit")).readEvents(db.appSql, { workspaceId: "ws", types: ["eval.verdict"], limit: 100 });
     expect(page.events).toHaveLength(2);
-    expect(page.events.every((e) => e.payload.scenarioId == null)).toBe(true);
+    expect(page.events.every((e) => (e.payload as { scenarioId?: string | null }).scenarioId == null)).toBe(true);
     expect(page.events.every((e) => e.taskId === "t1" || e.taskId === "t2")).toBe(true);
   });
 

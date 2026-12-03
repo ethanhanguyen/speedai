@@ -7,7 +7,13 @@
 import { appendEvents, readEvents, type AuditEventInput, type AuditEventRecord } from "@speedai/audit";
 import { parseDurationMs, type Logger, type Settings } from "@speedai/config";
 import type { Sql } from "postgres";
-import { asTyped } from "./graders.ts";
+import { asTypedEvents } from "./graders.ts";
+import { USD_REPORT_DECIMALS } from "./harness.ts";
+
+// Presentation constants for alert messages — formatting, not domain thresholds.
+const PERCENT_SCALE = 100;
+const PERCENT_DECIMALS = 1;
+const PREVIOUS_WINDOW = 2;
 
 /** Alert kinds the monitor raises — exported constants, not inline literals (invariant 3 spirit). */
 export const DRIFT_ACCURACY_ALERT_KIND = "drift.accuracy";
@@ -57,13 +63,13 @@ export async function runDriftPass(deps: DriftMonitorDeps): Promise<DriftPassRes
   const windowMs = parseDurationMs(deps.settings.quality.driftWindow);
   const now = Date.now();
   const currentStart = new Date(now - windowMs).toISOString();
-  const previousStart = new Date(now - 2 * windowMs).toISOString();
+  const previousStart = new Date(now - PREVIOUS_WINDOW * windowMs).toISOString();
 
   const { events, truncated } = await scan(deps, previousStart);
 
   // taskId → workflow from task.intake (M3: intake carries the workflow name).
   const workflowByTask = new Map<string, string>();
-  for (const event of asTyped(events)) {
+  for (const event of asTypedEvents(events)) {
     if (event.type === "task.intake" && event.payload.workflow !== undefined && event.payload.workflow !== null && event.taskId !== null) {
       workflowByTask.set(event.taskId, event.payload.workflow);
     }
@@ -71,7 +77,7 @@ export async function runDriftPass(deps: DriftMonitorDeps): Promise<DriftPassRes
 
   const current = new Map<string, WindowStats>();
   const previous = new Map<string, WindowStats>();
-  for (const event of asTyped(events)) {
+  for (const event of asTypedEvents(events)) {
     const workflow = event.taskId === null ? undefined : workflowByTask.get(event.taskId);
     if (workflow === undefined) {
       continue;
@@ -116,7 +122,7 @@ export async function runDriftPass(deps: DriftMonitorDeps): Promise<DriftPassRes
       const raised = await raise(deps, {
         kind: DRIFT_ACCURACY_ALERT_KIND,
         severity: "warning",
-        message: `accuracy for workflow "${workflow}" dropped from ${(previousAccuracy * 100).toFixed(1)}% to ${(currentAccuracy * 100).toFixed(1)}% over the last ${deps.settings.quality.driftWindow}`,
+        message: `accuracy for workflow "${workflow}" dropped from ${(previousAccuracy * PERCENT_SCALE).toFixed(PERCENT_DECIMALS)}% to ${(currentAccuracy * PERCENT_SCALE).toFixed(PERCENT_DECIMALS)}% over the last ${deps.settings.quality.driftWindow}`,
         scope: workflow,
         recentAlerts,
       });
@@ -130,7 +136,7 @@ export async function runDriftPass(deps: DriftMonitorDeps): Promise<DriftPassRes
       const raised = await raise(deps, {
         kind: DRIFT_COST_ALERT_KIND,
         severity: "warning",
-        message: `cost per task for workflow "${workflow}" rose from $${previousCost.toFixed(4)} to $${currentCost.toFixed(4)} over the last ${deps.settings.quality.driftWindow}`,
+        message: `cost per task for workflow "${workflow}" rose from $${previousCost.toFixed(USD_REPORT_DECIMALS)} to $${currentCost.toFixed(USD_REPORT_DECIMALS)} over the last ${deps.settings.quality.driftWindow}`,
         scope: workflow,
         recentAlerts,
       });
@@ -191,8 +197,8 @@ async function alertKindsInCooldown(deps: DriftMonitorDeps, cooldownMs: number):
       limit: deps.settings.audit.replayPageSize,
       afterSeq,
     });
-    for (const event of page.events) {
-      if (event.occurredAt >= since) {
+    for (const event of asTypedEvents(page.events)) {
+      if (event.type === "alert.raised" && event.occurredAt >= since) {
         kinds.add(cooldownKey(event.payload.kind, event.payload.scope ?? ""));
       }
     }
