@@ -120,12 +120,21 @@ importers:
       '@speedai/approval':
         specifier: workspace:*
         version: link:../../packages/approval
+      '@speedai/artifacts':
+        specifier: workspace:*
+        version: link:../../packages/artifacts
       '@speedai/audit':
         specifier: workspace:*
         version: link:../../packages/audit
       '@speedai/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@speedai/connect':
+        specifier: workspace:*
+        version: link:../../packages/connect
+      '@speedai/memory':
+        specifier: workspace:*
+        version: link:../../packages/memory
       '@speedai/quality':
         specifier: workspace:*
         version: link:../../packages/quality

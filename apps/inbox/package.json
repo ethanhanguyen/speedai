@@ -15,9 +15,12 @@
   "dependencies": {
     "@ai-sdk/provider": "4.0.40",
     "@speedai/approval": "workspace:*",
-    "@speedai/quality": "workspace:*",
+    "@speedai/artifacts": "workspace:*",
     "@speedai/audit": "workspace:*",
     "@speedai/config": "workspace:*",
+    "@speedai/connect": "workspace:*",
+    "@speedai/memory": "workspace:*",
+    "@speedai/quality": "workspace:*",
     "@speedai/routing": "workspace:*",
     "@speedai/runtime": "workspace:*",
     "postgres": "^3.4.10",
