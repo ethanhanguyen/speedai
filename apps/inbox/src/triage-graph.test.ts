@@ -3,12 +3,12 @@
 // answer — and the owner's typed answer becomes the reply body, gated by the
 // send-reply approval as any consequential action. Separate file: DBOS workflow
 // registration is process-global, one app per worker.
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readEvents } from "@speedai/audit";
 import { createRuntimeTestDb, testSettings, waitForTaskStatus, type RuntimeTestDb } from "@speedai/runtime/testing";
+import { join } from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createInboxApp, MockEmailAdapter } from "./index.ts";
 
 let db: RuntimeTestDb;
@@ -105,7 +105,7 @@ describe("inbox triage v2 graph — branch + askHuman", () => {
       }
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
-    await waitForTaskStatus(db.appSql, taskIds[0]!, "completed", 30_000);
+    await waitForTaskStatus(db.appSql, String(taskIds[0]), "completed", 30_000);
 
     // The full audit trail: info ask → typed answer (attributed) → action
     // approval → executed; the reply body IS the owner's answer.
