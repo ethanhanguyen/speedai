@@ -23,6 +23,9 @@ function parseFlags(argv: readonly string[]): Flags {
   const valueFlags = new Set(["root", "base", "name", "display", "color"]);
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index] ?? "";
+    if (arg === "--") {
+      continue; // pnpm forwards the conventional end-of-options separator verbatim
+    }
     if (!arg.startsWith("--")) {
       throw new Error(`unexpected argument "${arg}" — create-speedai takes only --root, --base, --name, --display, --color`);
     }
