@@ -83,12 +83,22 @@ describe("contracts tokens → ndas", () => {
   it("keeps case-insensitive string pairs matched: doc text and config patterns stay the same letters", () => {
     const vendorPapers = deriveNameForms("vendor-papers");
     const substitute = (text: string): string => substituteSource(text, "src/x.ts", tokens, vendorPapers);
+    // SCREAMING pair: doc heading vs pattern.
     const docLine = substitute('lines.push("CONTRACT TYPE: services agreement");');
     const pattern = substitute('sectionPattern: "contract type",');
     expect(docLine).toContain("VENDOR-PAPER TYPE");
     expect(pattern).toContain("vendor-paper type");
-    // The pair the pack relies on: /vendor-paper type/i matches "VENDOR-PAPER TYPE".
     expect(new RegExp(pattern.match(/"([^"]+)"/)?.[1] ?? "", "i").test(docLine.match(/"([^"]+)"/)?.[1] ?? "")).toBe(true);
+    // Pascal pair: the generated doc line and the owner-reply text vs the
+    // config regex pattern — all must remain case-insensitively equal.
+    const pascalLine = substitute('lines.push("Contract type: NDA");');
+    const reply = substitute('{ field: "contractType", reply: "Contract type: NDA" },');
+    const regexSource = substitute('contractType: "contract type:\\\\s*([^\\\\n]+)",');
+    expect(pascalLine).toContain('"Vendor-Paper type: NDA"');
+    expect(reply).toContain('reply: "Vendor-Paper type: NDA"');
+    expect(regexSource).toContain("vendorPaperType: \"vendor-paper type:");
+    const source = regexSource.match(/"([^"]+)"/)?.[1] ?? "";
+    expect(new RegExp(source, "i").test("Vendor-Paper type: NDA")).toBe(true);
   });
 
   it("leaves English prose built on the stem alone untouched", () => {

@@ -38,11 +38,13 @@ describe("deriveNameForms", () => {
     expect(deriveNameForms("grants")).toEqual({
       kebab: "grants",
       pascal: "Grants",
+      pascalKebab: "Grants",
       scream: "GRANTS",
       camel: "grants",
       screamKebab: "GRANTS",
       kebabSing: "grant",
       pascalSing: "Grant",
+      pascalKebabSing: "Grant",
       screamSing: "GRANT",
       camelSing: "grant",
       screamKebabSing: "GRANT",
@@ -52,11 +54,13 @@ describe("deriveNameForms", () => {
   it("derives all forms for a hyphenated plural name", () => {
     const forms = deriveNameForms("vendor-papers");
     expect(forms.pascal).toBe("VendorPapers");
+    expect(forms.pascalKebab).toBe("Vendor-Papers");
     expect(forms.camel).toBe("vendorPapers");
     expect(forms.scream).toBe("VENDOR_PAPERS");
     expect(forms.screamKebab).toBe("VENDOR-PAPERS");
     expect(forms.kebabSing).toBe("vendor-paper");
     expect(forms.pascalSing).toBe("VendorPaper");
+    expect(forms.pascalKebabSing).toBe("Vendor-Paper");
     expect(forms.camelSing).toBe("vendorPaper");
     expect(forms.screamKebabSing).toBe("VENDOR-PAPER");
   });
@@ -65,6 +69,7 @@ describe("deriveNameForms", () => {
     const forms = deriveNameForms("nda");
     expect(forms.kebabSing).toBe("nda");
     expect(forms.pascalSing).toBe("Nda");
+    expect(forms.pascalKebabSing).toBe("Nda");
     expect(forms.screamSing).toBe("NDA");
     expect(forms.camelSing).toBe("nda");
     expect(forms.screamKebabSing).toBe("NDA");

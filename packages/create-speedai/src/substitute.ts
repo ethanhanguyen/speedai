@@ -59,9 +59,10 @@ export function applySubstitutions(text: string, tokens: readonly TokenSpec[], f
         }
         return forms[token.target];
       }
-      // String/comment position — the declared form, except screaming tokens
-      // take their uppercase-hyphen twin so case-insensitive string pairs
-      // (doc text vs config patterns) stay matched; and a camelCase-embedded
+      // String/comment position — the declared form, except the Pascal and
+      // screaming tokens take their case-preserving kebab-letter twins so
+      // case-insensitive string pairs (doc text vs config patterns, owner
+      // replies vs the same patterns) stay matched; and a camelCase-embedded
       // occurrence still references an identifier, so it takes the camel form.
       const next = whole.charAt(offset + match.length);
       if (IDENTIFIER_NEXT_CHAR.test(next)) {
@@ -71,6 +72,12 @@ export function applySubstitutions(text: string, tokens: readonly TokenSpec[], f
         if (token.target === "kebabSing") {
           return forms.camelSing;
         }
+      }
+      if (token.target === "pascal") {
+        return forms.pascalKebab;
+      }
+      if (token.target === "pascalSing") {
+        return forms.pascalKebabSing;
       }
       if (token.target === "scream") {
         return forms.screamKebab;

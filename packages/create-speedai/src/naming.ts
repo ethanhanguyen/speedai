@@ -20,6 +20,8 @@ export interface NameForms {
   kebab: string;
   /** PascalCase — identifiers (GrantsConfig, createGrantsWorkflow). */
   pascal: string;
+  /** Pascal-with-hyphens ("Vendor-Paper") — the string-position twin of the kebab form: same letters, only case differs. */
+  pascalKebab: string;
   /** SCREAMING_SNAKE — schema constants (code positions). */
   scream: string;
   /** camelCase (lowercase-first pascal) — the pack word embedded mid-identifier (contractsGraders). */
@@ -30,6 +32,8 @@ export interface NameForms {
   kebabSing: string;
   /** Singular Pascal. */
   pascalSing: string;
+  /** Singular Pascal-with-hyphens (string positions). */
+  pascalKebabSing: string;
   /** Singular SCREAMING_SNAKE (code positions). */
   screamSing: string;
   /** Singular camelCase (contractId). */
@@ -49,10 +53,15 @@ export function deriveNameForms(kebab: string): NameForms {
     .split("-")
     .map((part) => part.toUpperCase())
     .join("_");
-  // The uppercase twin of the kebab form keeps the SAME letters and hyphens,
+  // String-position twins of the kebab form keep the SAME letters and hyphens,
   // only the case differs — string pairs the pack matches case-insensitively
-  // (a doc heading "CONTRACT TYPE" vs a config pattern "contract type") stay
-  // matched after substitution, which an underscore screaming form would break.
+  // (a doc heading "Contract type: NDA" vs a config regex "contract type:",
+  // or "CONTRACT TYPE" vs "contract type") stay matched after substitution,
+  // which separator-changing forms (VendorPaper, VENDOR_PAPER) would break.
+  const pascalKebab = kebab
+    .split("-")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join("-");
   const screamKebab = kebab.toUpperCase();
   // Singular derivation: a plural name drops its trailing "s" ("grants" →
   // "grant"); a singular name reuses itself for both forms. Packs generated
@@ -60,14 +69,17 @@ export function deriveNameForms(kebab: string): NameForms {
   const singular = kebab.endsWith("s") ? kebab.slice(0, -1) : kebab;
   const pascalSing = pascal.endsWith("s") ? pascal.slice(0, -1) : pascal;
   const screamSing = scream.endsWith("S") ? scream.slice(0, -1) : scream;
+  const pascalKebabSing = pascalKebab.endsWith("s") ? pascalKebab.slice(0, -1) : pascalKebab;
   return {
     kebab,
     pascal,
+    pascalKebab,
     scream,
     camel,
     screamKebab,
     kebabSing: singular,
     pascalSing,
+    pascalKebabSing,
     screamSing,
     camelSing: pascalSing.charAt(0).toLowerCase() + pascalSing.slice(1),
     screamKebabSing: singular.toUpperCase(),
