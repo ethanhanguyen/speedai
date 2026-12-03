@@ -98,89 +98,123 @@ export function applySubstitutions(text: string, tokens: readonly TokenSpec[], f
 /** A character after which the match is inside an identifier, not a name/prose position. */
 const IDENTIFIER_NEXT_CHAR = /[A-Z0-9_$]/;
 
-type ScanState = "code" | "single" | "double" | "template" | "line-comment" | "block-comment";
+type FrameKind = "template" | "interp" | "single" | "double" | "line-comment" | "block-comment";
+
+interface Frame {
+  kind: FrameKind;
+  /** Open-brace depth inside a template interpolation. */
+  braceDepth: number;
+}
 
 /**
  * Split TypeScript source into (text, isStringOrComment) spans with a small
- * character scanner — the state machine knows string literals (single,
- * double, template, with escapes), line and block comments. The packs' sources
- * use no regex literals or interpolated pack words, and a mis-scanned span
- * fails loudly at generated-pack typecheck, not silently.
+ * nesting-aware scanner. Frame kinds: template literals (backticks), their
+ * `${...}` interpolations (CODE — brace-depth tracked so nested objects don't
+ * end the interpolation early), quoted strings with escapes, and line/block
+ * comments. The packs' sources use no regex literals whose body could spoof a
+ * quote; a mis-scanned span fails loudly at generated-pack typecheck, not
+ * silently.
  */
 export function scanSpans(text: string): { text: string; inStringOrComment: boolean }[] {
   const spans: { text: string; inStringOrComment: boolean }[] = [];
-  let state: ScanState = "code";
+  const stack: Frame[] = [];
   let start = 0;
+  const stringOrCommentNow = (): boolean => {
+    const top = stack[stack.length - 1];
+    return top !== undefined && top.kind !== "interp";
+  };
   const pushSpan = (end: number): void => {
     if (end > start) {
-      spans.push({ text: text.slice(start, end), inStringOrComment: state !== "code" });
+      spans.push({ text: text.slice(start, end), inStringOrComment: stringOrCommentNow() });
     }
   };
   for (let index = 0; index < text.length; index += 1) {
     const char = text.charAt(index);
-    switch (state) {
-      case "code": {
-        if (char === "/" && text.charAt(index + 1) === "/") {
-          pushSpan(index);
-          state = "line-comment";
-          start = index;
-        } else if (char === "/" && text.charAt(index + 1) === "*") {
-          pushSpan(index);
-          state = "block-comment";
-          start = index;
-        } else if (char === "'") {
-          pushSpan(index);
-          state = "single";
-          start = index;
-        } else if (char === '"') {
-          pushSpan(index);
-          state = "double";
-          start = index;
-        } else if (char === "`") {
-          pushSpan(index);
-          state = "template";
-          start = index;
-        }
-        break;
+    const next = text.charAt(index + 1);
+    const top = stack[stack.length - 1];
+    const kind = top?.kind;
+    if (kind === "single" || kind === "double") {
+      if (char === "\\") {
+        index += 1;
+      } else if (char === (kind === "single" ? "'" : '"')) {
+        pushSpan(index + 1);
+        stack.pop();
+        start = index + 1;
       }
-      case "single":
-      case "double": {
-        if (char === "\\" && index + 1 < text.length) {
-          index += 1;
-        } else if (char === (state === "single" ? "'" : '"')) {
-          pushSpan(index + 1);
-          state = "code";
-          start = index + 1;
-        }
-        break;
+      continue;
+    }
+    if (kind === "line-comment") {
+      if (char === "\n") {
+        pushSpan(index);
+        stack.pop();
+        start = index;
       }
-      case "template": {
-        if (char === "\\" && index + 1 < text.length) {
-          index += 1;
-        } else if (char === "`") {
-          pushSpan(index + 1);
-          state = "code";
-          start = index + 1;
-        }
-        break;
+      continue;
+    }
+    if (kind === "block-comment") {
+      if (char === "*" && next === "/") {
+        pushSpan(index + 2);
+        stack.pop();
+        index += 1;
+        start = index + 1;
       }
-      case "line-comment": {
-        if (char === "\n") {
+      continue;
+    }
+    if (kind === "template") {
+      if (char === "\\") {
+        index += 1;
+      } else if (char === "`") {
+        pushSpan(index + 1);
+        stack.pop();
+        start = index + 1;
+      } else if (char === "$" && next === "{") {
+        // The template span carries the "${" delimiter; the interpolation's
+        // code span starts after it — nothing between spans is dropped.
+        pushSpan(index + 2);
+        stack.push({ kind: "interp", braceDepth: 0 });
+        index += 1;
+        start = index + 1;
+      }
+      continue;
+    }
+    // Code — bare, or inside a template interpolation.
+    const interp = kind === "interp" && top !== undefined ? top : undefined;
+    if (interp !== undefined) {
+      if (char === "{") {
+        interp.braceDepth += 1;
+      } else if (char === "}") {
+        if (interp.braceDepth === 0) {
+          // The code span ends before "}"; the "}" opens the next span
+          // (template text again) — it must be emitted, not dropped.
           pushSpan(index);
-          state = "code";
+          stack.pop();
           start = index;
+          continue;
         }
-        break;
+        interp.braceDepth -= 1;
       }
-      case "block-comment": {
-        if (char === "*" && text.charAt(index + 1) === "/") {
-          pushSpan(index + 2);
-          state = "code";
-          index += 1;
-          start = index + 1;
-        }
-        break;
-      }    }
+    }
+    if (char === "/" && next === "/") {
+      pushSpan(index);
+      stack.push({ kind: "line-comment", braceDepth: 0 });
+      start = index;
+    } else if (char === "/" && next === "*") {
+      pushSpan(index);
+      stack.push({ kind: "block-comment", braceDepth: 0 });
+      start = index;
+    } else if (char === "'") {
+      pushSpan(index);
+      stack.push({ kind: "single", braceDepth: 0 });
+      start = index;
+    } else if (char === '"') {
+      pushSpan(index);
+      stack.push({ kind: "double", braceDepth: 0 });
+      start = index;
+    } else if (char === "`") {
+      pushSpan(index);
+      stack.push({ kind: "template", braceDepth: 0 });
+      start = index;
+    }
   }
   pushSpan(text.length);
   return spans;

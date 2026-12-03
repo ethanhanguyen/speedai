@@ -142,6 +142,14 @@ describe("contracts tokens → ndas", () => {
     // Paired quoted key: the bracket string and the object literal key must
     // produce the SAME form or the scenario input record unwires.
     expect(substitute('const contract = scenario.input["contract"];')).toBe('const vendorPaper = scenario.input["vendorPaper"];');
+    // Template-literal interpolations are CODE — the exact runtime crash:
+    // `state.vendor-paper.subject` parses as subtraction and throws
+    // "paper is not defined". Member chains inside ${...} stay code.
+    expect(substitute("subject: `${destination.subject}${state.contract.subject}`,")).toBe(
+      "subject: `${destination.subject}${state.vendorPaper.subject}`,",
+    );
+    // Brace-depth tracking: nested object literals don't end the interpolation early.
+    expect(substitute("body: `${JSON.stringify({ contract })}`,")).toBe("body: `${JSON.stringify({ vendorPaper })}`,");
   });
 
   it("markdown fenced code follows code rules, prose follows the declared forms", () => {
