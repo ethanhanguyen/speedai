@@ -14,6 +14,14 @@ Durable runs. The package that makes an agent a *system*.
 - **Checkpointed execution** — task state persisted at each step; crash resumes, never restarts
 - **Retry & escalation** — configurable retry policy; escalation task + owner notification on exhaustion
 - Facade over Vercel AI SDK's `ToolLoopAgent`; workflow steps are typed and checkpointed
+- **Graph steps (M3.5)** — `defineWorkflow` accepts a step graph: route steps
+  (conditions), fan-out over collections (parallel checkpointed steps,
+  instance-qualified names), named sub-sequences. Branch decisions live inside
+  checkpointed route steps and their results, so replay reconstructs the taken branch;
+  definition-time validation fails loudly on unknown branch targets, unreachable
+  steps, duplicate names, and fan-out steps writing overlapping state keys
+- **`ctx.ask` (M3.5)** — a step can park the run for a typed human answer through the
+  approval gateway; the answer is audited with full attribution
 
 **Failure mode it kills:** "the server restarted mid-batch and we lost the run / double-sent emails."
 
@@ -37,6 +45,9 @@ The human gateway, modeled as an operation rather than a flag.
 - **Delivery:** console approval inbox + email/Slack deep links — owners approve where they live
 - **SLAs & escalation:** unanswered requests age out up an escalation chain
 - **Roles:** per-workspace approver roles; decisions carry actor, timestamp, and any edits
+- **Request kinds (M3.5):** a request carries `kind` (`"action" | "info"`) — an info
+  request collects a **typed answer** instead of an approve/reject, through the same
+  queue, SLA chain, delivery channels, and decision audit. One queue, one delivery path.
 - **Restart-safe resume** — tested on every release; this exact failure mode is documented in
   every incumbent framework and is a stated design constraint here
 
@@ -70,6 +81,10 @@ Cost as a control, not a log line.
 Engagement-scoped state across sessions.
 
 - Scope: per-engagement (a deal, a matter, a client thread) — not per-chat
+- **Case entity (M4):** the engagement container is first-class — a long-lived case
+  that runs attach to (`task.intake` carries an optional `caseId`); scheduled
+  follow-up triggers act as the case's heartbeat, which is what makes weeks-long
+  processes (negotiations, underwriting, episodes) expressible without hacks
 - Typed records (summaries, prior decisions, flags) so the quality engine can inspect what the agent remembered
 - Workspace-isolated by the tenancy rule
 

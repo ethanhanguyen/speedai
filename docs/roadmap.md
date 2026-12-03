@@ -165,15 +165,50 @@ happens after M2, the repo still stands (SDK slice + reference app + console).
   check:silence green; harness 20/20 at 100% accuracy, $0.000002 total; injected-regression
   red-run demonstrated then reverted (task report).
 
+## M3.5 — Process expressiveness · *inserted between M3 and M4*
+
+M3 proved the platform can *watch* complex workflows; M3.5 makes complex workflows
+*expressible*. Real client processes branch, fan out, wait on people, and span weeks —
+the flat step list cannot carry them. Evidence base: one DBOS workflow per task with
+`ctx.step` → `DBOS.runStep` (M1b) already provides the durable machinery; this milestone
+**exposes** it — no new engine, no child workflows, no new event types.
+
+- `defineWorkflow` v2 — steps become a **graph**: route steps (conditions), fan-out
+  over collections (parallel checkpointed steps, instance-qualified names, concurrency
+  from config), named sub-sequences. Branch decisions are made *inside* checkpointed
+  route steps and recorded in state, so replay reconstructs the taken branch from
+  `step.checkpoint` results — zero orphan events (invariant 1).
+- Definition-time validation, in the style of the existing tool-surface enforcement:
+  unknown branch targets, unreachable steps, duplicate names, and fan-out steps
+  writing overlapping state keys all fail at load with paths.
+- `askHuman` — the approval gateway generalizes: a request gains `kind`
+  (`"action" | "info"`); an info request parks the run for a **typed answer**, reusing
+  the same persistent queue, SLA chain, delivery channels, and decision audit. Closes
+  the "agent must ask, not invent" trap the dealflow pack spec plants.
+- `apps/inbox` exercises both — one branch and one ask in the reference workflow
+  (design principle 5: the reference app is the contract).
+- **Verify:** branch-and-kill gate (SIGKILL mid-branch → fresh process resumes on the
+  taken branch; the audit log reconstructs which branch was taken and why); fan-out
+  idempotency gate (kill at item k of N → resume completes only unfinished items, zero
+  double-execution); askHuman restart-resume gate (the M2a pattern: ask → SIGKILL →
+  answer via email → resumes, 5× zero flakes).
+
 ## M4 — Reference app hardening + deploy story · *weeks 14–17*
 
 - `connect` v1 (email adapter to production quality), `memory` (engagement scope)
+- **Case entity** (with `memory`): a long-lived engagement that runs attach to —
+  `task.intake` carries an optional `caseId` (a schema field, not a new event type);
+  memory records scope to the case; the console gains a case view as a projection of
+  the same log. This is what makes weeks-long processes first-class instead of hacks.
 - `docker compose up` full-stack deploy; multi-workspace isolation
 - **Verify:** two workspaces, one deployment, zero cross-leakage; fresh deploy < 15 minutes
 
 ## M5 — Workflow packs · *weeks 18–22*
 
 - `workflows/dealflow` and `workflows/contracts` built on the SDK, each with its harness
+- **Built on the M3.5 primitives** (branching, fan-out, askHuman) — M5 does not start
+  until the M3.5 gates are green; the packs are the first real consumers of the graph
+  seam and the proof it holds
 - Pack scaffolding CLI (`pnpm create speedai`) so agencies can spin up customizations
 - **Verify:** a developer who has never seen the repo ships a customized pack in under a day
   using only docs
@@ -198,3 +233,6 @@ happens after M2, the repo still stands (SDK slice + reference app + console).
 2. **The reference app is the test.** Every SDK feature lands only when the inbox app uses it for real.
 3. **Verify gates are demos in disguise.** Each milestone's verification is a launch asset.
 4. **Every milestone leaves the repo launchable.**
+5. **Structure before packs.** The M3.5 graph primitives land before M5; the packs are
+   the first real consumers of branching, fan-out, and askHuman — and the proof the seam
+   holds for real client processes.

@@ -121,6 +121,34 @@ defineWorkflow({
 The platform handles: queueing, checkpointing, audit, approval routing, cost accounting,
 sampling, and console rendering. The workflow author writes only the middle.
 
+### Process complexity lives in the graph, not the prompt
+
+Real client processes branch, fan out, wait on people, and span weeks. The prompt per
+step stays narrow — deliberately: narrow prompts are what the quality engine can grade.
+Complexity is carried by the *structure* (M3.5):
+
+```ts
+steps: graph([
+  step("extract-clauses"),
+  fanOut("analyze-clause", { over: "clauses" }),        // parallel checkpointed steps
+  route("decide-path", (state) =>                        // branch decision, checkpointed
+    state.severity === "fatal" ? "escalate-draft" : "draft-markup"),
+  ask("missing-schedules", ScheduleListSchema),          // parks the run for a typed answer
+  step("draft-markup"),
+])
+```
+
+Three structural primitives, no new engine. The graph compiles onto the same
+checkpointed `DBOS.runStep` machinery the runtime already executes: branch decisions are
+made inside checkpointed route steps and recorded in state, so replay reconstructs every
+branch taken from `step.checkpoint` results — zero new event types. `ask` generalizes the
+approval gateway: a request gains a kind (`"action" | "info"`); an info request parks the
+run for a typed answer through the same queue, SLA chain, and delivery channels. And
+weeks-long processes get a first-class **case entity** (M4, with `memory`): a long-lived
+engagement that runs attach to (`task.intake` carries an optional `caseId`), with
+scheduled follow-up triggers as its heartbeat. The prompt stays naive; the process
+carries the complexity — which is exactly what makes every judgment slot gradeable.
+
 ## Quality model
 
 Borrowed from the G/P/P shape, applied as *operations* rather than a leaderboard:

@@ -13,11 +13,12 @@ dependencies are not verified.
 | 5 | M2a — Approval gateway | M1c |
 | 6 | M2b — Console v1 (both modes) | M2a |
 | 7 | M3 — Quality + routing | M2b |
-| 8 | M4 — Artifacts + production connect + deploy | M3 |
-| 9 | M5a / M5b — Workflow packs (parallelizable) | M4 |
-| 10 | M5c — Pack scaffolding CLI | M5a or M5b |
-| 11 | M6 — Launch assets | M5 |
-| 12 | M7 — Funnel layer | M6 |
+| 8 | M3.5 — Process expressiveness (defineWorkflow v2 + askHuman) | M3 |
+| 9 | M4 — Artifacts + production connect + memory + case + deploy | M3.5 |
+| 10 | M5a / M5b — Workflow packs (parallelizable) | M4 + M3.5 |
+| 11 | M5c — Pack scaffolding CLI | M5a or M5b |
+| 12 | M6 — Launch assets | M5 |
+| 13 | M7 — Funnel layer | M6 |
 
 ---
 
@@ -307,7 +308,67 @@ DEPENDS ON: M2b. OUT OF SCOPE: artifacts/multimodal, new packs.
 
 ---
 
-## M4 — Artifacts + production connect + deploy
+## M3.5 — Process expressiveness (defineWorkflow v2 + askHuman)
+
+```
+OBJECTIVE
+Real client processes branch, fan out, and wait on people — the flat step list cannot
+carry them. Expose the durable machinery M1b already runs (one DBOS workflow per task;
+ctx.step → DBOS.runStep) as a step graph. No new engine, no child workflows, no new
+audit event types.
+
+DELIVERABLES
+1. Mechanism test FIRST (it defines the API shape): parallel DBOS.runStep calls with
+   instance-qualified step names (e.g. "analyze[doc3]") survive SIGKILL and resume;
+   results stay replay-stable. If DBOS v5 cannot support this, STOP and report — the
+   fallback design (sequential route steps) needs a decision, not improvisation.
+2. defineWorkflow v2 in packages/runtime:
+   - the step list becomes a graph: route steps (conditions), fan-out over
+     collections (parallel steps, per-workspace concurrency from config), named
+     sub-sequences for reuse;
+   - the runner interprets the graph: every executed step still goes through
+     ctx.step — step.checkpoint started/completed/failed + results are unchanged;
+   - branch decisions are made INSIDE checkpointed route steps and recorded in
+     state, so replay reconstructs the taken branch from step.checkpoint results —
+     zero new event types (invariant 1);
+   - definition-time validation with paths, mirroring the tool-surface enforcement:
+     unknown branch targets, unreachable steps, duplicate names, fan-out items
+     writing overlapping state keys — all fail at load.
+3. askHuman (packages/approval + packages/runtime):
+   - approval requests gain kind ("action" | "info"); an info request carries the
+     question and a zod answer schema; the decision record carries the typed answer;
+   - ctx.ask(question, schema) parks the run in a waiting step — the SAME persistent
+     queue, SLA chain, delivery channels, escalation, and decision audit as M2a
+     (one queue, one delivery path — no duplicated machinery, invariant 2);
+   - registry payload schemas for approval.request/approval.decision updated; every
+     new payload field has a declared producer AND consumer (check:wiring).
+4. apps/inbox exercises both (the reference app is the contract): one branch (e.g.
+   urgent senders skip the draft step) and one ask (missing information → the owner
+   answers via email → the run resumes with the answer attributed and audited).
+5. Console: the approvals card renders info-requests as questions with an answer
+   affordance — simple mode stays jargon-free (M2b's jargon audit applies).
+6. docs/authoring-a-workflow.md grows the v2 section FROM the real inbox example
+   (this doc's rule: working code, not aspiration).
+
+ACCEPTANCE (tests written first, run and show output)
+- Branch-and-kill: SIGKILL mid-branch → fresh process resumes on the taken branch;
+  the audit log reconstructs which branch was taken and why (the route result).
+- Fan-out idempotency: kill at item k of N → resume completes only unfinished items;
+  zero double-execution (idempotency keys compose with instance-qualified names).
+- askHuman restart-resume: ask → SIGKILL → answer via email in a fresh process →
+  the run resumes with the answer attributed and audited; 5× zero flakes.
+- SLA: an unanswered ask walks the escalation chain; exhaustion escalates loudly.
+- A branched inbox harness scenario runs in CI at zero API cost (mock model).
+- All knobs (fan-out concurrency, answer limits, SLA reuse) in typed config;
+  check:config green. check:wiring · check:surface · check:silence · lint ·
+  typecheck · tests all green.
+
+DEPENDS ON: M3. OUT OF SCOPE: case entities (M4, with memory), new packs, artifacts.
+```
+
+---
+
+## M4 — Artifacts + production connect + memory + case + deploy
 
 ```
 OBJECTIVE
@@ -323,7 +384,10 @@ DELIVERABLES
 2. packages/connect: production email adapter (IMAP and/or Graph via config) replacing
    the mock in inbox; attachment handling routes through artifacts.
 3. packages/memory: engagement-scoped typed records, workspace-isolated, consumed by the
-   inbox workflow (e.g., prior decisions on the same thread).
+   inbox workflow (e.g., prior decisions on the same thread) — including the CASE
+   ENTITY: a long-lived engagement that runs attach to (task.intake payload gains an
+   optional caseId — a schema field, not a new event type), so weeks-long processes
+   are first-class. The console's case view is a projection of the same log.
 4. Multi-workspace isolation: schema-level enforcement + adversarial test suite
    (cross-workspace reads must fail).
 5. Docker compose full stack: console + worker + Postgres (+ sidecars) with `docker
@@ -332,11 +396,13 @@ DELIVERABLES
 ACCEPTANCE
 - Receipt-image task end-to-end: image in → extraction (graded) → decision → audit trail
   references artifact hashes.
-- Two workspaces, one deployment, zero cross-leakage (adversarial tests pass).
+- Two workspaces, one deployment, zero cross-leakage (adversarial tests pass); case
+  isolation covered by the same suite; a case view lists the runs attached to it,
+  projected from the log (check:surface).
 - Fresh deploy on a clean machine < 15 minutes (timed, recorded).
 - All provider choices (VLM, ASR, PDF path) in config; no provider names hardcoded.
 
-DEPENDS ON: M3. OUT OF SCOPE: new workflow packs, voice.
+DEPENDS ON: M3.5. OUT OF SCOPE: new workflow packs, voice.
 ```
 
 ---
@@ -359,8 +425,12 @@ DELIVERABLES
 
 ACCEPTANCE
 - Full harness green; cost per scenario within config threshold; traps actually trap
-  (a naive rules agent fails planted-trap scenarios — prove with a baseline run).
+  (a naive rules agent fails planted-trap scenarios — prove with a baseline run);
+  the missing-data trap passes only when the agent uses askHuman (an inventing agent
+  fails it).
 - Pack builds without any SDK modification — proves the seam.
+
+DEPENDS ON: M4 and M3.5 (branching, fan-out, askHuman).
 ```
 
 ## M5b — Pack: contracts (parallelizable with M5a)
@@ -383,6 +453,8 @@ ACCEPTANCE
   baseline run).
 - Restart-safe approval behavior holds under pack-level load (re-run M2a test through
   this pack).
+
+DEPENDS ON: M4 and M3.5 (branching, fan-out, askHuman).
 ```
 
 ## M5c — Pack scaffolding CLI
