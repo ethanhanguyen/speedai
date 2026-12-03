@@ -137,8 +137,12 @@ describe("inbox reference app v0 (zero API cost)", () => {
       expect(history.lastObservedState).toBe("running");
       expect(history.outputs).toMatchObject({ classification: { label: expected.label } });
       // Executor's "begin" checkpoint precedes the workflow's own steps; the
-      // terminal "complete" step happens after this snapshot.
-      expect(history.steps.map((s) => s.name)).toEqual(["begin", "load-email", "classify", "reply", "outputs", "run-history"]);
+      // terminal "complete" step happens after this snapshot. The v2 graph (M3.5)
+      // routes urgent senders off the draft path before the missing-info route.
+      const expectedSteps = expected.label === "urgent"
+        ? ["begin", "load-email", "classify", "route-urgency", "outputs", "run-history"]
+        : ["begin", "load-email", "classify", "route-urgency", "route-missing-info", "reply", "outputs", "run-history"];
+      expect(history.steps.map((s) => s.name)).toEqual(expectedSteps);
 
       // Action-needed emails carry the approval trail end-to-end in the log:
       // request → decision → executed action. Others have none.

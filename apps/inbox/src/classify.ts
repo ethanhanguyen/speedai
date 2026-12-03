@@ -20,6 +20,15 @@ function containsAny(haystack: string, needles: readonly string[]): string | nul
 }
 
 /**
+ * Detects an action-needed email that asks for information we do not have: the
+ * run must ask the owner instead of inventing an answer (the M3.5 askHuman
+ * branch). Returns the matched marker, or null.
+ */
+export function detectMissingInfo(message: EmailMessage, config: Pick<InboxConfig, "missingInfoMarkers">): string | null {
+  return containsAny(message.body, config.missingInfoMarkers);
+}
+
+/**
  * Rules in precedence order: urgent → noise → action-needed → fyi.
  * Returns null when nothing matched (inconclusive — the caller decides the next
  * step: LLM or the configured fallback label). The matched pattern is kept as the

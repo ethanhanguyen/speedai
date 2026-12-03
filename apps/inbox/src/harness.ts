@@ -1,4 +1,4 @@
-// The inbox quality harness (M3): 20 seeded scenarios through the REAL app —
+// The inbox quality harness (M3 + M3.5): 21 seeded scenarios through the REAL app —
 // durable runtime, approval gateway, audit log — graded by deterministic G/P/P
 // graders from the log, gated on config thresholds (settings.quality). Zero
 // external API cost: the mock models are priced in config and the graders are
@@ -155,7 +155,7 @@ async function runUnderPolicy(policy: "default" | "cost-capped" | "quality-max" 
   }
 }
 
-/** Drive one run to completion, approving any pending reply through the email channel (the real gate path). */
+/** Drive one run to completion, answering/approving any pending request through the email channel (the real gate path). */
 async function settleRun(app: InboxApp, sql: import("postgres").Sql, taskId: string, adapter: MockEmailAdapter): Promise<void> {
   const deadline = Date.now() + SCENARIO_TIMEOUT_MS;
   for (;;) {
@@ -165,14 +165,18 @@ async function settleRun(app: InboxApp, sql: import("postgres").Sql, taskId: str
       return;
     }
     if (status === "running") {
-      const pending = await sql`SELECT id FROM approval.requests WHERE task_id = ${taskId} AND status = 'pending'`;
+      const pending = await sql`SELECT id, kind FROM approval.requests WHERE task_id = ${taskId} AND status = 'pending'`;
       if (pending.length > 0) {
         const approvalId = String((pending[0] as { id: string }).id);
+        const kind = String((pending[0] as { kind: string }).kind);
+        // Info asks (M3.5) get an ANSWER; action approvals get approve. Both ride
+        // the real email channel receive path.
+        const body = kind === "info" ? "Here is the missing information you asked for.\n" : "approve\n";
         adapter.add({
           id: `approval-reply-${approvalId}`,
           from: "owner@example.test",
-          subject: `Re: [approval:${approvalId}] send-reply`,
-          body: "approve\n",
+          subject: `Re: [approval:${approvalId}] triage`,
+          body,
           receivedAt: new Date().toISOString(),
           folder: "Approvals",
         });

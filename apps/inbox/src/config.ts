@@ -22,6 +22,15 @@ export const InboxConfigSchema = z.object({
   fyiMarkers: z.array(z.string().min(1)).min(1).default(["fyi", "for your information", "heads up"]),
   /** Case-insensitive substrings (sender or subject) that mark an email noise. */
   noisePatterns: z.array(z.string().min(1)).min(1).default(["noreply", "no-reply", "newsletter", "unsubscribe", "promo", "marketing"]),
+  /**
+   * Case-insensitive body substrings that mark an action-needed email as asking
+   * for information we do not have — the run must ask the owner (askHuman),
+   * never invent. Deliberately narrow so the seeded inbox stays direct-reply.
+   */
+  missingInfoMarkers: z
+    .array(z.string().min(1))
+    .min(1)
+    .default(["send me", "please send", "can you share", "could you provide"]),
   /** Label used when the rules are inconclusive and the LLM is disabled. */
   fallbackLabel: TriageLabelSchema.default("fyi"),
   /** Directory run-history JSON files are written to. */

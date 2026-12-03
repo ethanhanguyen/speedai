@@ -4,10 +4,10 @@
 // construction when mocked). Action-needed emails get a drafted reply that goes
 // through the approval gateway — internal categorization stays autonomous.
 import { createLogger, type Logger, type Settings } from "@speedai/config";
-import { defineWorkflow, emailInbound, manualTrigger, type ToolSpec, type Workflow, type WorkflowStep } from "@speedai/runtime";
+import { ask, defineWorkflow, emailInbound, manualTrigger, route, type ToolSpec, type Workflow, type WorkflowStep } from "@speedai/runtime";
 import type { MailTransport } from "@speedai/approval";
 import { z } from "zod";
-import { classifyByRules } from "./classify.ts";
+import { classifyByRules, detectMissingInfo } from "./classify.ts";
 import { InboxConfigSchema, TriageLabelSchema, type InboxConfig, type TriageLabel } from "./config.ts";
 import type { EmailAdapter, EmailMessage } from "./email.ts";
 
@@ -30,6 +30,15 @@ export type Classification = z.infer<typeof ClassificationSchema>;
 export interface TriageState {
   email: EmailRef;
   classification: Classification;
+  /**
+   * Present when the rules detected that the email asks for information we do
+   * not have — the run must ask the owner (M3.5 askHuman), never invent. The
+   * question is built here, inside the checkpointed classify step, so it is
+   * replay-stable (it seeds the approval id).
+   */
+  missingInfo?: { marker: string; question: string };
+  /** The owner's typed answer to the info ask (M3.5). */
+  ownerAnswer?: string;
   /** The approval-gated reply, present only when the classification was action-needed. */
   reply?: ReplyDraft;
 }
@@ -123,6 +132,16 @@ export function createTriageWorkflow(deps: { adapter: EmailAdapter; settings: Se
       const ruled = classifyByRules(message, cfg);
       if (ruled !== null) {
         log.info({ emailId: state.email.id, label: ruled.label, reason: ruled.reason, by: "rules" }, "triage: classified by rules");
+        // Missing-information detection (M3.5): an action-needed email that asks
+        // for something we do not have must trigger an ask, never an invented reply.
+        if (ruled.label === "action-needed") {
+          const marker = detectMissingInfo(message, cfg);
+          if (marker !== null) {
+            const question = `The email from ${state.email.from} ("${state.email.subject}") asks for information we do not have (matched "${marker}"). What should we tell them?`;
+            log.info({ emailId: state.email.id, marker }, "triage: action-needed but missing information — the owner will be asked");
+            return { classification: { ...ruled, by: "rules" }, missingInfo: { marker, question } };
+          }
+        }
         return { classification: { ...ruled, by: "rules" } };
       }
 
@@ -161,9 +180,14 @@ export function createTriageWorkflow(deps: { adapter: EmailAdapter; settings: Se
       const draft: ReplyDraft = {
         to: state.email.from,
         subject: `Re: ${state.email.subject}`,
-        body: cfg.replyTemplate,
+        // The owner's answer (askHuman) becomes the reply body when one was given;
+        // otherwise the configured deterministic template.
+        body: state.ownerAnswer ?? cfg.replyTemplate,
       };
-      log.info({ emailId: state.email.id, to: draft.to }, "triage: action-needed — requesting approval for the drafted reply");
+      log.info(
+        { emailId: state.email.id, to: draft.to, answeredByOwner: state.ownerAnswer !== undefined },
+        "triage: action-needed — requesting approval for the drafted reply",
+      );
       await ctx.callTool(sendReply, draft);
       return { reply: draft };
     },
@@ -173,8 +197,39 @@ export function createTriageWorkflow(deps: { adapter: EmailAdapter; settings: Se
     name: "inbox-triage",
     triggers: [emailInbound({ folder: config.folder }), manualTrigger()],
     tools: [{ ...sendReply, approvalPolicy: "required" }],
-    steps: [loadEmail, classify, reply],
-    outputs: { email: EmailRefSchema, classification: ClassificationSchema, reply: ReplyDraftSchema.optional() },
+    // The v2 step graph (M3.5): urgent senders take the skip branch (no draft, no
+    // approval); action-needed emails with missing information ASK the owner and
+    // resume with the typed answer; everything else flows to the reply step.
+    // Every branch decision happens inside a checkpointed route step — replay
+    // reconstructs the taken branch from step.checkpoint results.
+    steps: [
+      loadEmail,
+      classify,
+      route({
+        name: "route-urgency",
+        targets: { "urgent-skip-draft": null, "continue": "route-missing-info" },
+        decide: ({ state }) => Promise.resolve(state.classification.label === "urgent" ? "urgent-skip-draft" : "continue"),
+      }),
+      route({
+        name: "route-missing-info",
+        targets: { ask: "ask-owner", direct: "reply" },
+        decide: ({ state }) => Promise.resolve(state.missingInfo !== undefined ? "ask" : "direct"),
+      }),
+      ask({
+        name: "ask-owner",
+        into: "ownerAnswer",
+        question: ({ state }) => Promise.resolve(state.missingInfo?.question ?? `What should we reply to ${state.email.from}?`),
+        schema: z.string().min(1),
+      }),
+      reply,
+    ],
+    outputs: {
+      email: EmailRefSchema,
+      classification: ClassificationSchema,
+      missingInfo: z.object({ marker: z.string().min(1), question: z.string().min(1) }).optional(),
+      ownerAnswer: z.string().min(1).optional(),
+      reply: ReplyDraftSchema.optional(),
+    },
     quality: {
       graders: [
         { name: "triage-accuracy", tier: "goal" },

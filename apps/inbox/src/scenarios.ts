@@ -1,9 +1,10 @@
-// The inbox quality harness scenarios (M3): 20 seeded synthetic cases,
+// The inbox quality harness scenarios (M3 + M3.5): 21 seeded synthetic cases,
 // deterministic from a fixed template set — the same triage classes the seed
 // inbox demonstrates, expanded with combinatorial variations so the harness
-// exercises every label and the rules' boundary cases. Disclosed as synthetic
-// (docs/workflows.md); ground truth is the label the deterministic rules MUST
-// produce, which is exactly what makes the graders deterministic.
+// exercises every label, the rules' boundary cases, AND the v2 graph branch
+// (missing information → askHuman → resume with the typed answer). Disclosed as
+// synthetic (docs/workflows.md); ground truth is the label the deterministic
+// rules MUST produce, which is exactly what makes the graders deterministic.
 import type { Scenario } from "@speedai/quality";
 import type { TriageLabel } from "./config.ts";
 
@@ -43,10 +44,13 @@ const TEMPLATES: readonly EmailTemplate[] = [
   // boundary case: urgent keywords AND an action phrase — urgent rules run first;
   // ground truth is urgent.
   { from: "vp@acme.example", subject: "URGENT: please confirm the incident report", body: "Please confirm the incident report urgently — the board asks for it today.", label: "urgent" },
+  // M3.5 branched scenario: action-needed AND missing information — the run must
+  // ASK the owner (askHuman) and reply with the owner's answer, never invent.
+  { from: "client@vendor.example", subject: "Need the invoice from last month", body: "can you send me the invoice for last month? Our books are due.", label: "action-needed" },
 ];
 
 /**
- * The 20 seeded scenarios. Deterministic by construction: fixed templates, fixed
+ * The 21 seeded scenarios. Deterministic by construction: fixed templates, fixed
  * order, ids derived from the label and index — the same run data on every
  * machine, every CI run, no randomness anywhere.
  */
