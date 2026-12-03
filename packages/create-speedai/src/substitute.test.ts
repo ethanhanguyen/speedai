@@ -73,10 +73,22 @@ describe("contracts tokens → ndas", () => {
   });
 
   it("renames the singular word including camelCase suffixes", () => {
-    expect(apply("submitContract(contractId)")).toBe("submitNda(ndaId)");
-    expect(apply("CONTRACT_REF_SCHEMA")).toBe("NDA_REF_SCHEMA");
-    expect(apply("ContractsConfigSchema")).toBe("NdasConfigSchema");
-    expect(apply('decisionGrader("contract-decision")')).toBe('decisionGrader("nda-decision")');
+    const vendorPapers = deriveNameForms("vendor-papers");
+    const apply = (text: string): string => applySubstitutions(text, tokens, vendorPapers);
+    expect(apply("submitContract(contractId)")).toBe("submitVendorPaper(vendorPaperId)");
+    expect(apply("ContractsConfigSchema")).toBe("VendorPapersConfigSchema");
+    expect(apply('decisionGrader("contract-decision")')).toBe('decisionGrader("vendor-paper-decision")');
+  });
+
+  it("keeps case-insensitive string pairs matched: doc text and config patterns stay the same letters", () => {
+    const vendorPapers = deriveNameForms("vendor-papers");
+    const substitute = (text: string): string => substituteSource(text, "src/x.ts", tokens, vendorPapers);
+    const docLine = substitute('lines.push("CONTRACT TYPE: services agreement");');
+    const pattern = substitute('sectionPattern: "contract type",');
+    expect(docLine).toContain("VENDOR-PAPER TYPE");
+    expect(pattern).toContain("vendor-paper type");
+    // The pair the pack relies on: /vendor-paper type/i matches "VENDOR-PAPER TYPE".
+    expect(new RegExp(pattern.match(/"([^"]+)"/)?.[1] ?? "", "i").test(docLine.match(/"([^"]+)"/)?.[1] ?? "")).toBe(true);
   });
 
   it("leaves English prose built on the stem alone untouched", () => {
@@ -93,7 +105,8 @@ describe("contracts tokens → ndas", () => {
     const apply = (text: string): string => applySubstitutions(text, tokens, vendorPapers);
     expect(apply("contractsGraders, contractsScenarios")).toBe("vendorPapersGraders, vendorPapersScenarios");
     expect(apply("submitContract(contractId)")).toBe("submitVendorPaper(vendorPaperId)");
-    expect(apply("CONTRACT_REF_SCHEMA")).toBe("VENDOR_PAPER_REF_SCHEMA");
+    // Schema constants in a code position take the underscore form — asserted
+    // through substituteSource in the source-aware test below.
     expect(apply('settings.workflow["contracts"]')).toBe('settings.workflow["vendor-papers"]');
     expect(apply('"contracts-review"')).toBe('"vendor-papers-review"');
   });
@@ -115,6 +128,8 @@ describe("contracts tokens → ndas", () => {
     expect(substitute("`re: contracts-${id}`; const contractX = id;")).toBe("`re: vendor-papers-${id}`; const vendorPaperX = id;");
     // Block comments are string context.
     expect(substitute("/* contracts */ const contracts;")).toBe("/* vendor-papers */ const vendorPapers;");
+    // Schema constants are code positions — underscore screaming form.
+    expect(substitute("const SCHEMA = CONTRACT_REF_SCHEMA;")).toBe("const SCHEMA = VENDOR_PAPER_REF_SCHEMA;");
   });
 
   it("markdown fenced code follows code rules, prose follows the declared forms", () => {

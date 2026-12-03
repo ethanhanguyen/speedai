@@ -49,16 +49,34 @@ export function applySubstitutions(text: string, tokens: readonly TokenSpec[], f
   for (const token of ordered) {
     const pattern = token.wordEndOnly ? `${escapeRegExp(token.from)}(?![a-z])` : escapeRegExp(token.from);
     result = result.replace(new RegExp(pattern, "g"), (match: string, offset: number, whole: string) => {
-      const next = whole.charAt(offset + match.length);
-      // A kebab-form target followed by an identifier character — or any kebab
-      // target in a code position — would inject a hyphen into an identifier;
-      // the camelCase form takes over.
-      const identifierNext = IDENTIFIER_NEXT_CHAR.test(next);
-      if (token.target === "kebab" && (!inStringOrComment || identifierNext)) {
-        return forms.camel;
+      if (!inStringOrComment) {
+        // Code position — identifier-safe forms only (a hyphen here is a syntax error).
+        if (token.target === "kebab") {
+          return forms.camel;
+        }
+        if (token.target === "kebabSing") {
+          return forms.camelSing;
+        }
+        return forms[token.target];
       }
-      if (token.target === "kebabSing" && (!inStringOrComment || identifierNext)) {
-        return forms.camelSing;
+      // String/comment position — the declared form, except screaming tokens
+      // take their uppercase-hyphen twin so case-insensitive string pairs
+      // (doc text vs config patterns) stay matched; and a camelCase-embedded
+      // occurrence still references an identifier, so it takes the camel form.
+      const next = whole.charAt(offset + match.length);
+      if (IDENTIFIER_NEXT_CHAR.test(next)) {
+        if (token.target === "kebab") {
+          return forms.camel;
+        }
+        if (token.target === "kebabSing") {
+          return forms.camelSing;
+        }
+      }
+      if (token.target === "scream") {
+        return forms.screamKebab;
+      }
+      if (token.target === "screamSing") {
+        return forms.screamKebabSing;
       }
       return forms[token.target];
     });

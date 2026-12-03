@@ -20,18 +20,22 @@ export interface NameForms {
   kebab: string;
   /** PascalCase — identifiers (GrantsConfig, createGrantsWorkflow). */
   pascal: string;
-  /** SCREAMING_SNAKE — schema constants. */
+  /** SCREAMING_SNAKE — schema constants (code positions). */
   scream: string;
   /** camelCase (lowercase-first pascal) — the pack word embedded mid-identifier (contractsGraders). */
   camel: string;
+  /** SCREAMING-HYPHEN — the uppercase twin of the kebab form, for string positions (doc text vs patterns must stay case-insensitively equal). */
+  screamKebab: string;
   /** Singular kebab ("grants" → "grant"); singular names reuse themselves. */
   kebabSing: string;
   /** Singular Pascal. */
   pascalSing: string;
-  /** Singular SCREAMING_SNAKE. */
+  /** Singular SCREAMING_SNAKE (code positions). */
   screamSing: string;
   /** Singular camelCase (contractId). */
   camelSing: string;
+  /** Singular SCREAMING-HYPHEN (string positions). */
+  screamKebabSing: string;
 }
 
 /** Derive every name form the scaffold needs from the validated kebab name. */
@@ -45,15 +49,27 @@ export function deriveNameForms(kebab: string): NameForms {
     .split("-")
     .map((part) => part.toUpperCase())
     .join("_");
+  // The uppercase twin of the kebab form keeps the SAME letters and hyphens,
+  // only the case differs — string pairs the pack matches case-insensitively
+  // (a doc heading "CONTRACT TYPE" vs a config pattern "contract type") stay
+  // matched after substitution, which an underscore screaming form would break.
+  const screamKebab = kebab.toUpperCase();
   // Singular derivation: a plural name drops its trailing "s" ("grants" →
   // "grant"); a singular name reuses itself for both forms. Packs generated
   // from the contracts base substitute their singular word with these.
   const singular = kebab.endsWith("s") ? kebab.slice(0, -1) : kebab;
   const pascalSing = pascal.endsWith("s") ? pascal.slice(0, -1) : pascal;
   const screamSing = scream.endsWith("S") ? scream.slice(0, -1) : scream;
-  return { kebab, pascal, scream, camel, kebabSing: singular, pascalSing, screamSing, camelSing: camelSingOf(pascalSing) };
-}
-
-function camelSingOf(pascalSing: string): string {
-  return pascalSing.charAt(0).toLowerCase() + pascalSing.slice(1);
+  return {
+    kebab,
+    pascal,
+    scream,
+    camel,
+    screamKebab,
+    kebabSing: singular,
+    pascalSing,
+    screamSing,
+    camelSing: pascalSing.charAt(0).toLowerCase() + pascalSing.slice(1),
+    screamKebabSing: singular.toUpperCase(),
+  };
 }

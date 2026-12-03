@@ -40,10 +40,12 @@ describe("deriveNameForms", () => {
       pascal: "Grants",
       scream: "GRANTS",
       camel: "grants",
+      screamKebab: "GRANTS",
       kebabSing: "grant",
       pascalSing: "Grant",
       screamSing: "GRANT",
       camelSing: "grant",
+      screamKebabSing: "GRANT",
     });
   });
 
@@ -52,9 +54,11 @@ describe("deriveNameForms", () => {
     expect(forms.pascal).toBe("VendorPapers");
     expect(forms.camel).toBe("vendorPapers");
     expect(forms.scream).toBe("VENDOR_PAPERS");
+    expect(forms.screamKebab).toBe("VENDOR-PAPERS");
     expect(forms.kebabSing).toBe("vendor-paper");
     expect(forms.pascalSing).toBe("VendorPaper");
     expect(forms.camelSing).toBe("vendorPaper");
+    expect(forms.screamKebabSing).toBe("VENDOR-PAPER");
   });
 
   it("reuses a singular name for both forms", () => {
@@ -63,5 +67,6 @@ describe("deriveNameForms", () => {
     expect(forms.pascalSing).toBe("Nda");
     expect(forms.screamSing).toBe("NDA");
     expect(forms.camelSing).toBe("nda");
+    expect(forms.screamKebabSing).toBe("NDA");
   });
 });
