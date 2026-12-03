@@ -33,9 +33,9 @@ function docTitle(markdown: string, slug: string): string {
   return heading ? heading.replace(/^#\s+/, "").trim() : slug;
 }
 
-export type MirroredDoc = { slug: string; title: string };
+type MirroredDoc = { slug: string; title: string };
 
-function listMirroredDocs(): MirroredDoc[] {
+export function listMirroredDocs(): MirroredDoc[] {
   const docsDir = path.join(repoRoot(), "docs");
   return DOCS_MIRROR.flatMap((file) => {
     const slug = file.replace(/\.md$/, "");
