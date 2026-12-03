@@ -11,4 +11,4 @@ coverage/
 .DS_Store
 vitest-report.*
 runs/
-.zshrc
+.zshrcapps/console/AGENTS.md

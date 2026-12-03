@@ -4,10 +4,40 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "exports": {
-    ".": "./src/index.ts"
-  },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "dev": "tsx src/dev.ts",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "knip": "knip"
+  },
+  "knip": {
+    "entry": ["src/dev.ts"]
+  },
+  "dependencies": {
+    "@speedai-apps/inbox": "workspace:*",
+    "@speedai/approval": "workspace:*",
+    "@speedai/audit": "workspace:*",
+    "@speedai/config": "workspace:*",
+    "@speedai/console-kit": "workspace:*",
+    "@speedai/runtime": "workspace:*",
+    "@tanstack/react-query": "^5.108.4",
+    "next": "^16.5.0",
+    "postgres": "^3.4.10",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@ai-sdk/provider": "4.0.40",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "ai": "^7.0.187",
+    "postcss": "^8.5.6",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
   }
 }

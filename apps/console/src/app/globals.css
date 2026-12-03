@@ -1,0 +1,10 @@
+@import "tailwindcss";
+/* The console-kit components live in a workspace package — Tailwind must scan
+   their sources for class names (node_modules is ignored by default detection). */
+@source "../../../../packages/console-kit/src";
+
+/* The accent color is a config-driven CSS variable set on <body> by the layout —
+   no color value is hardcoded here (white-label theming comes from settings). */
+body {
+  --accent: var(--theme-accent);
+}
