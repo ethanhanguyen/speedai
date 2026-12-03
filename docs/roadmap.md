@@ -223,6 +223,14 @@ the flat step list cannot carry them. Evidence base: one DBOS workflow per task 
 ## M5 — Workflow packs · *weeks 18–22*
 
 - `workflows/dealflow` and `workflows/contracts` built on the SDK, each with its harness
+- **STATUS: dealflow (M5a) done ✅ (exec)** — `workflows/dealflow`: triage graph
+  (load → fan-out store/extract through artifacts → missing-data askHuman route →
+  classify → route → score → decide → memo → approval-gated outreach), deterministic
+  rules shared by the workflow and the harness ground truth, 80 seeded scenarios
+  (near-miss / missing-data / deck-vs-email inconsistency traps), pack-local
+  conditional graders, harness CLI (`pnpm harness:dealflow`, `--compare`, `--baseline`
+  trap evidence), naive-baseline proof that the traps trap, zero SDK modification
+  (the seam holds). Contracts (M5b) still open.
 - **Built on the M3.5 primitives** (branching, fan-out, askHuman) — M5 does not start
   until the M3.5 gates are green; the packs are the first real consumers of the graph
   seam and the proof it holds
