@@ -208,6 +208,35 @@ export function ownerNotifierFromDelivery(delivery: Delivery): { notify(notice: 
   };
 }
 
+/** Structural alert shape from the quality/routing monitors (M3) — no package imports needed. */
+export interface OwnerAlertLike {
+  kind: string;
+  severity: "info" | "warning" | "critical";
+  message: string;
+  scope?: string | undefined;
+}
+
+/**
+ * Adapter: drift and budget alerts (M3) ride the SAME delivery path as
+ * approvals, escalations, and digests — one owner-facing message path
+ * (delivery.ts contract), which is what discharges the registry's
+ * alert.raised → packages/approval#delivery consumer.
+ */
+export function alertNotifierFromDelivery(delivery: Delivery): { notify(alert: OwnerAlertLike): Promise<{ channels: string[] }> } {
+  return {
+    async notify(alert) {
+      const result = await delivery.send({
+        kind: "alert",
+        workspaceId: alert.scope ?? "system",
+        alertKind: alert.kind,
+        severity: alert.severity,
+        message: alert.message,
+      });
+      return { channels: result.channels };
+    },
+  };
+}
+
 /** HumanLayer client seam — an HTTP implementation ships below; tests inject fakes. */
 export interface HumanLayerClient {
   deliver(message: DeliveryMessage): Promise<void>;

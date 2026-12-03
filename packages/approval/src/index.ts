@@ -12,5 +12,5 @@ export {
   type SubmitDecisionInput,
   type SubmitDecisionResult,
 } from "./gateway.ts";
-export { APPROVAL_SUBJECT_TAG, createConsoleInboxChannel, createDelivery, createEmailChannel, createHttpHumanLayerClient, createHumanLayerChannel, createLogMailTransport, ownerNotifierFromDelivery, parseApprovalReply, type Delivery, type DeliveryChannel, type DeliveryMessage, type DeliveryOptions, type DeliveryResult, type HumanLayerClient, type MailMessage, type MailTransport, type OwnerNoticeLike, type ParsedApprovalReply } from "./delivery.ts";
+export { APPROVAL_SUBJECT_TAG, alertNotifierFromDelivery, createConsoleInboxChannel, createDelivery, createEmailChannel, createHttpHumanLayerClient, createHumanLayerChannel, createLogMailTransport, ownerNotifierFromDelivery, parseApprovalReply, type Delivery, type DeliveryChannel, type DeliveryMessage, type DeliveryOptions, type DeliveryResult, type HumanLayerClient, type MailMessage, type MailTransport, type OwnerAlertLike, type OwnerNoticeLike, type ParsedApprovalReply } from "./delivery.ts";
 export { APPROVAL_MIGRATION_FILES, APPROVAL_TABLE_SPECS } from "./tables.ts";
