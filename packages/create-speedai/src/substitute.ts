@@ -49,15 +49,19 @@ export function applySubstitutions(text: string, tokens: readonly TokenSpec[], f
   for (const token of ordered) {
     const pattern = token.wordEndOnly ? `${escapeRegExp(token.from)}(?![a-z])` : escapeRegExp(token.from);
     result = result.replace(new RegExp(pattern, "g"), (match: string, offset: number, whole: string) => {
+      // A quote-wrapped token (a paired quoted key like "contract") must keep
+      // its delimiters — the substitution replaces the inner word only.
+      const wrapped = match.length >= 2 && match.startsWith('"') && match.endsWith('"') && token.from.startsWith('"') && token.from.endsWith('"');
+      const replace = (value: string): string => (wrapped ? `"${value}"` : value);
       if (!inStringOrComment) {
         // Code position — identifier-safe forms only (a hyphen here is a syntax error).
         if (token.target === "kebab") {
-          return forms.camel;
+          return replace(forms.camel);
         }
         if (token.target === "kebabSing") {
-          return forms.camelSing;
+          return replace(forms.camelSing);
         }
-        return forms[token.target];
+        return replace(forms[token.target]);
       }
       // String/comment position — the declared form, except the Pascal and
       // screaming tokens take their case-preserving kebab-letter twins so
@@ -67,25 +71,25 @@ export function applySubstitutions(text: string, tokens: readonly TokenSpec[], f
       const next = whole.charAt(offset + match.length);
       if (IDENTIFIER_NEXT_CHAR.test(next)) {
         if (token.target === "kebab") {
-          return forms.camel;
+          return replace(forms.camel);
         }
         if (token.target === "kebabSing") {
-          return forms.camelSing;
+          return replace(forms.camelSing);
         }
       }
       if (token.target === "pascal") {
-        return forms.pascalKebab;
+        return replace(forms.pascalKebab);
       }
       if (token.target === "pascalSing") {
-        return forms.pascalKebabSing;
+        return replace(forms.pascalKebabSing);
       }
       if (token.target === "scream") {
-        return forms.screamKebab;
+        return replace(forms.screamKebab);
       }
       if (token.target === "screamSing") {
-        return forms.screamKebabSing;
+        return replace(forms.screamKebabSing);
       }
-      return forms[token.target];
+      return replace(forms[token.target]);
     });
   }
   return result;
