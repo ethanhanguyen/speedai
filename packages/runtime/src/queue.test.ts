@@ -84,6 +84,20 @@ describe("claimQueuedTasks", () => {
     expect(claimed.filter((t) => t.workspaceId === "ws-running")).toHaveLength(1);
   });
 
+  it("the budget gate (M3) holds new runs for hard-capped workspaces — others claim normally", async () => {
+    const intake = intakeFor();
+    await intake.submit({ workspaceId: "ws-capped", trigger: "manual", title: "held" });
+    await intake.submit({ workspaceId: "ws-open", trigger: "manual", title: "flows" });
+
+    const claimed = await claimQueuedTasks(db.appSql, { maxBatchSize: 10, perWorkspaceConcurrency: 5 }, { excludeWorkspaces: ["ws-capped"] });
+    expect(claimed.filter((t) => t.workspaceId === "ws-capped")).toHaveLength(0);
+    expect(claimed.filter((t) => t.workspaceId === "ws-open")).toHaveLength(1);
+
+    // Window reset: the same claim without exclusions picks the held task up.
+    const afterReset = await claimQueuedTasks(db.appSql, { maxBatchSize: 10, perWorkspaceConcurrency: 5 });
+    expect(afterReset.filter((t) => t.workspaceId === "ws-capped")).toHaveLength(1);
+  });
+
   it("claims atomically: a second claim over the same rows returns nothing", async () => {
     const intake = intakeFor();
     await intake.submit({ workspaceId: "ws-atomic", trigger: "manual", title: "once" });

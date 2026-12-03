@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import { runMigrations, type AuditEventInput } from "@speedai/audit";
 import { createLogger, type Logger, type Settings } from "@speedai/config";
+import type { RoutingPolicyName } from "@speedai/routing";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
 import type { Sql } from "postgres";
 import { createAgentFacade, type AgentFacade } from "./agent.ts";
@@ -75,7 +76,7 @@ export interface TaskContext {
   /** Audited tool call with approval gating and idempotency for consequential tools. */
   callTool<TArgs, TOut>(spec: ToolSpec<TArgs, TOut>, args: unknown): Promise<TOut>;
   /** Agent facade bound to this task's audit context. */
-  agent(options: { instructions?: string; tools?: readonly ToolSpec[] }): AgentFacade;
+  agent(options: { instructions?: string; tools?: readonly ToolSpec[]; policy?: RoutingPolicyName; confidence?: number }): AgentFacade;
 }
 
 export type TaskRunner = (input: TaskPayloadView, ctx: TaskContext) => Promise<void>;
@@ -93,8 +94,16 @@ export interface RuntimeOptions {
   notifier?: OwnerNotifier;
   /** The approval gateway (M2a). Absent → consequential tool calls fail loudly (never auto-approved). */
   gate?: ApprovalGate;
-  /** Default language model for agent facades (mock in tests/CI; providers per app). */
-  model?: LanguageModelV4;
+  /**
+   * Language model instances by id (mock in tests/CI; providers per app). Routing
+   * (M3) resolves which id a run uses; a resolved id with no instance fails loudly.
+   */
+  models?: Record<string, LanguageModelV4>;
+  /**
+   * Budget gate (M3, structural — no routing import): workspaces over their hard
+   * cap have new runs held until the budget window resets. Absent → no budgeting.
+   */
+  budgetGate?: { hardCappedWorkspaces(): Promise<readonly string[]> };
   /** Loaded-settings change records → config.changed events at start (invariant 3). */
   configChanges?: readonly { path: string; layer: "workspace" | "workflow"; workspaceId?: string }[];
 }
@@ -201,9 +210,11 @@ export function createRuntime(options: RuntimeOptions): Runtime {
           gate,
           log: taskLog,
           bindings: { workspaceId: task.workspaceId, taskId: task.id, runId },
-          model: options.model,
+          models: options.models ?? {},
           tools: agentOptions.tools ?? [],
           instructions: agentOptions.instructions,
+          ...(agentOptions.policy !== undefined ? { policy: agentOptions.policy } : {}),
+          ...(agentOptions.confidence !== undefined ? { confidence: agentOptions.confidence } : {}),
         }),
     };
 
@@ -238,10 +249,19 @@ export function createRuntime(options: RuntimeOptions): Runtime {
   }, { name: WORKFLOW_NAME, maxRecoveryAttempts: knobs.workflow.maxRecoveryAttempts });
 
   const dispatchLoop = async (): Promise<void> => {
+    // Budget hard caps hold NEW runs for breached workspaces; running runs finish.
+    // The capped set is logged only on transition — every poll would be noise.
+    let lastCapped: readonly string[] = [];
     while (!stopping.value) {
       let tasks: QueuedTask[] = [];
+      let capped: readonly string[] = lastCapped;
       try {
-        tasks = await claimQueuedTasks(sql, knobs.queue);
+        capped = options.budgetGate !== undefined ? await options.budgetGate.hardCappedWorkspaces() : [];
+        if (capped.length > 0 || lastCapped.length > 0) {
+          hostLog.info({ capped, previous: lastCapped }, "budget gate: hard-capped workspaces evaluated for this poll");
+        }
+        lastCapped = capped;
+        tasks = await claimQueuedTasks(sql, knobs.queue, { excludeWorkspaces: capped });
       } catch (err) {
         // A shutdown racing a poll surfaces here — log and exit cleanly, never silently.
         if (stopping.value) {

@@ -64,7 +64,14 @@ afterAll(async () => {
 let runCounter = 0;
 
 function facade(model: MockLanguageModelV4, gate = testGate(), tools = echoTools()) {
-  const settings = testSettings(db, { workspace: { runtime: { pricing: { models: PRICED } } } });
+  // Routing owns model selection (M3): point the default policy at the priced
+  // test model and supply the instance under that id.
+  const settings = testSettings(db, {
+    workspace: {
+      runtime: { pricing: { models: PRICED } },
+      routing: { policies: { default: { modelId: "priced-model" } } },
+    },
+  });
   runCounter += 1;
   const runId = `run-agent-${runCounter}`;
   return {
@@ -76,7 +83,7 @@ function facade(model: MockLanguageModelV4, gate = testGate(), tools = echoTools
       gate,
       log,
       bindings: { workspaceId: WS, taskId: `task-agent-${runCounter}`, runId },
-      model,
+      models: { "priced-model": model },
       tools,
     }),
   };
@@ -131,6 +138,57 @@ describe("agent facade", () => {
     await expect(agent.run("hi")).rejects.toThrow(/no entry for model "unpriced-model"/);
     const page = await readEvents(db.appSql, { workspaceId: WS, types: ["model.call"], limit: 10 });
     expect(page.events.some((e) => (e.payload as { model: string }).model === "unpriced-model")).toBe(false);
+  });
+
+  it("fails loudly when routing resolves a model with no supplied instance — never a silent substitution", async () => {
+    const settings = testSettings(db, {
+      workspace: {
+        runtime: { pricing: { models: { ...PRICED, ghost: { version: "v1", inputUsdPerMTok: 1, outputUsdPerMTok: 1 } } } },
+        routing: { policies: { default: { modelId: "ghost" } } },
+      },
+    });
+    expect(() =>
+      createAgentFacade({
+        settings,
+        sql: db.appSql,
+        knobs: runtimeKnobs(settings),
+        gate: testGate(),
+        log,
+        bindings: { workspaceId: WS, taskId: "task-ghost", runId: "run-ghost" },
+        models: {},
+        tools: [],
+      }),
+    ).toThrow(/resolved model "ghost" but no model instance was provided/);
+  });
+
+  it("cascade escalates to the strong model below the configured confidence threshold and reports the policy", async () => {
+    const settings = testSettings(db, {
+      workspace: {
+        runtime: { pricing: { models: { ...PRICED, strong: { version: "v1", inputUsdPerMTok: 3, outputUsdPerMTok: 9 } } } },
+        routing: {
+          policies: {
+            default: { modelId: "priced-model" },
+            cascade: { cheapModelId: "priced-model", strongModelId: "strong", confidenceThreshold: 0.7 },
+          },
+        },
+      },
+    });
+    const weak = new MockLanguageModelV4({ modelId: "priced-model", doGenerate: textResult("weak", 1, 1) });
+    const strong = new MockLanguageModelV4({ modelId: "strong", doGenerate: textResult("strong", 1, 1) });
+    const bindings = { workspaceId: WS, taskId: "task-cascade", runId: "run-cascade" };
+    const base = { settings, sql: db.appSql, knobs: runtimeKnobs(settings), gate: testGate(), log, bindings, tools: [] };
+
+    const low = createAgentFacade({ ...base, models: { "priced-model": weak, strong }, policy: "cascade", confidence: 0.2 });
+    expect((await low.run("go")).text).toBe("strong");
+
+    const high = createAgentFacade({ ...base, models: { "priced-model": weak, strong }, policy: "cascade", confidence: 0.9 });
+    expect((await high.run("go")).text).toBe("weak");
+
+    const page = await readEvents(db.appSql, { workspaceId: WS, types: ["model.call"], runId: bindings.runId, limit: 10 });
+    const policies = page.events.map((e) => (e.payload as { policy: string }).policy);
+    expect(policies).toEqual(["cascade", "cascade"]);
+    const models = page.events.map((e) => (e.payload as { model: string }).model);
+    expect(models).toEqual(["strong", "priced-model"]);
   });
 
   it("audits read tool calls without gating, and consequential calls with gate + action record", async () => {

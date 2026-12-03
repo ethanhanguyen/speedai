@@ -41,14 +41,23 @@ interface TaskRow {
  * at most perWorkspaceConcurrency per workspace, atomically. Racy workers may lose
  * individual rows to the status guard — at-least-once by design.
  */
-export async function claimQueuedTasks(sql: Sql, options: ClaimOptions): Promise<QueuedTask[]> {
-  const candidates = await sql`
-    SELECT id, workspace_id, trigger, title, payload, priority
-    FROM runtime.tasks
-    WHERE status = 'queued'
-    ORDER BY priority ASC, created_at ASC
-    LIMIT ${options.maxBatchSize}
-  `;
+export async function claimQueuedTasks(sql: Sql, options: ClaimOptions, gate?: { excludeWorkspaces?: readonly string[] }): Promise<QueuedTask[]> {
+  const excluded = gate?.excludeWorkspaces ?? [];
+  const candidates = excluded.length > 0
+    ? await sql`
+      SELECT id, workspace_id, trigger, title, payload, priority
+      FROM runtime.tasks
+      WHERE status = 'queued' AND workspace_id <> ALL(${excluded}::text[])
+      ORDER BY priority ASC, created_at ASC
+      LIMIT ${options.maxBatchSize}
+    `
+    : await sql`
+      SELECT id, workspace_id, trigger, title, payload, priority
+      FROM runtime.tasks
+      WHERE status = 'queued'
+      ORDER BY priority ASC, created_at ASC
+      LIMIT ${options.maxBatchSize}
+    `;
 
   const inFlight = await sql`
     SELECT workspace_id, count(*)::int AS running

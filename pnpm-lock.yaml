@@ -126,6 +126,9 @@ importers:
       '@speedai/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@speedai/routing':
+        specifier: workspace:*
+        version: link:../../packages/routing
       '@speedai/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -299,6 +302,9 @@ importers:
       '@speedai/config':
         specifier: workspace:*
         version: link:../config
+      '@speedai/routing':
+        specifier: workspace:*
+        version: link:../routing
       ai:
         specifier: ^7.0.187
         version: 7.0.187(zod@4.6.7)

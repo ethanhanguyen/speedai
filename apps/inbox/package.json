@@ -16,6 +16,7 @@
     "@speedai/approval": "workspace:*",
     "@speedai/audit": "workspace:*",
     "@speedai/config": "workspace:*",
+    "@speedai/routing": "workspace:*",
     "@speedai/runtime": "workspace:*",
     "postgres": "^3.4.10",
     "zod": "^4.6.7"

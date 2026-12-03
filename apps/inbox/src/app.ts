@@ -20,6 +20,7 @@ import {
 import type { ApprovalChannel, ConfigChange, Settings } from "@speedai/config";
 import { createLogger } from "@speedai/config";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
+import { assertPricedModels } from "@speedai/routing";
 import { createRuntime, type Runtime, type TaskRunner } from "@speedai/runtime";
 import type { Sql } from "postgres";
 import { loadInboxConfig, type InboxConfig } from "./config.ts";
@@ -35,8 +36,16 @@ export interface InboxAppOptions {
   sql: Sql;
   migrationSql?: Sql;
   adapter: EmailAdapter;
-  /** Language model for the LLM classification path (mock in CI, provider in dev). */
+  /**
+   * Language model for the LLM classification path (mock in CI, provider in dev),
+   * registered under the model id the routing policies select.
+   */
   model?: LanguageModelV4;
+  /**
+   * Budget gate (M3): hard-capped workspaces have new runs held. Wired from
+   * packages/routing's budget monitor by the deployer.
+   */
+  budgetGate?: { hardCappedWorkspaces(): Promise<readonly string[]> };
   /**
    * Outbound mail transport for approval-gated replies (log transport by default;
    * a recording/file transport in tests; the production transport lands in M4).
@@ -97,6 +106,16 @@ export function createInboxApp(options: InboxAppOptions): InboxApp {
   const gateway: ApprovalGateway = createApprovalGateway({ settings: options.settings, sql: options.sql, delivery });
   const hostLog = createLogger(options.settings, { workspaceId });
 
+  // Routing (M3): every policy-referenced model must be priced (fail at startup,
+  // not mid-run). The app's model instance registers under its OWN model id —
+  // the model.call events must name the model that actually ran. A routing
+  // policy resolving an id with no instance fails loudly in the facade.
+  assertPricedModels(options.settings);
+  const models: Record<string, LanguageModelV4> = {};
+  if (options.model !== undefined) {
+    models[options.model.modelId] = options.model;
+  }
+
   const triage = createTriageWorkflow({ adapter: options.adapter, settings: options.settings, config, transport });
   const digest = createDigestWorkflow({ settings: options.settings, sql: options.sql, config, delivery });
 
@@ -115,7 +134,8 @@ export function createInboxApp(options: InboxAppOptions): InboxApp {
     gate: gateway,
     notifier: ownerNotifierFromDelivery(delivery),
     ...(options.migrationSql !== undefined ? { migrationSql: options.migrationSql } : {}),
-    ...(options.model !== undefined ? { model: options.model } : {}),
+    ...(options.model !== undefined ? { models: { [options.model.modelId]: options.model } } : {}),
+    ...(options.budgetGate !== undefined ? { budgetGate: options.budgetGate } : {}),
     ...(options.changes !== undefined ? { configChanges: options.changes } : {}),
   });
 

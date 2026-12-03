@@ -67,7 +67,6 @@ const RuntimeLeafFields = {
   agent: {
     modelId: z.string().min(1),
     maxSteps: z.number().int().min(1),
-    defaultPolicy: z.string().min(1),
   },
   pricing: {
     models: z.record(z.string().min(1), ModelPriceSchema),
@@ -104,7 +103,6 @@ export const RuntimeSettingsSchema = z.object({
     // loudly rather than silently spend against a real model (invariant 3).
     modelId: RuntimeLeafFields.agent.modelId.default("mock-model"),
     maxSteps: RuntimeLeafFields.agent.maxSteps.default(20),
-    defaultPolicy: RuntimeLeafFields.agent.defaultPolicy.default("default"),
   }).prefault({}),
   pricing: z.object({
     ...RuntimeLeafFields.pricing,

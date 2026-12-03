@@ -2,6 +2,7 @@
 // mirroring auditKnobs in packages/audit: callers never hand-roll thresholds —
 // they pass settings through here.
 import type { Settings } from "@speedai/config";
+import { routingKnobs, type RoutingKnobs } from "@speedai/routing";
 
 export interface RuntimeKnobs {
   dbos: { appName: string; appVersion: string };
@@ -9,11 +10,13 @@ export interface RuntimeKnobs {
   /** DBOS step-retry config, mapped 1:1 from settings.runtime.retry. */
   step: { retriesAllowed: true; maxAttempts: number; intervalSeconds: number; backoffRate: number };
   workflow: { maxRecoveryAttempts: number };
-  agent: { modelId: string; maxSteps: number; defaultPolicy: string };
+  agent: { modelId: string; maxSteps: number };
   /** model id → priced version (invariant 3: prices never inline). */
   priceTable: Settings["runtime"]["pricing"]["models"];
   escalation: { owners: string[] };
   audit: { batchSize: number };
+  /** Routing policies + budgets (M3) — the facade resolves models through these. */
+  routing: RoutingKnobs;
 }
 
 export function runtimeKnobs(settings: Settings): RuntimeKnobs {
@@ -29,14 +32,15 @@ export function runtimeKnobs(settings: Settings): RuntimeKnobs {
       maxAttempts: settings.runtime.retry.maxAttempts,
       intervalSeconds: settings.runtime.retry.intervalSeconds,
       backoffRate: settings.runtime.retry.backoffRate,
-    },    workflow: { maxRecoveryAttempts: settings.runtime.retry.maxRecoveryAttempts },
+    },
+    workflow: { maxRecoveryAttempts: settings.runtime.retry.maxRecoveryAttempts },
     agent: {
       modelId: settings.runtime.agent.modelId,
       maxSteps: settings.runtime.agent.maxSteps,
-      defaultPolicy: settings.runtime.agent.defaultPolicy,
     },
     priceTable: settings.runtime.pricing.models,
     escalation: { owners: settings.runtime.escalation.owners },
     audit: { batchSize: settings.audit.insertBatchSize },
+    routing: routingKnobs(settings),
   };
 }

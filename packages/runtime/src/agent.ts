@@ -7,6 +7,7 @@ import { isStepCount, ToolLoopAgent, tool, wrapLanguageModel, type ToolSet } fro
 import type { LanguageModelV4 } from "@ai-sdk/provider";
 import type { AuditEventInput } from "@speedai/audit";
 import type { Logger, Settings } from "@speedai/config";
+import { resolveRouting, type RoutingPolicyName } from "@speedai/routing";
 import type { Sql } from "postgres";
 import { emitEvent } from "./events.ts";
 import { callTool, ToolGateRejectionError, type ApprovalGate, type ToolSpec } from "./tools.ts";
@@ -22,9 +23,14 @@ export interface AgentFacadeDeps {
   gate: ApprovalGate;
   log: Logger;
   bindings: { workspaceId: string; taskId: string; runId: string };
-  model: LanguageModelV4 | undefined;
+  /** Model instances by model id — routing resolves WHICH id; this supplies the instance. */
+  models: Record<string, LanguageModelV4>;
   tools: readonly ToolSpec[];
   instructions?: string | undefined;
+  /** Per-call routing intent (M3): omit for the workspace default policy. */
+  policy?: RoutingPolicyName;
+  /** Cascade escalation signal (0..1) — below the configured threshold escalates. */
+  confidence?: number;
 }
 
 export interface AgentFacade {
@@ -32,9 +38,18 @@ export interface AgentFacade {
 }
 
 export function createAgentFacade(deps: AgentFacadeDeps): AgentFacade {
-  if (!deps.model) {
-    throw new Error("runtime: no language model configured — pass RuntimeOptions.model (mock in tests/CI, a provider model in dev)");
+  // Routing (M3) decides WHICH model this facade uses and what the model.call
+  // events report as the policy — the workspace default when the caller passes
+  // none. A resolved model with no supplied instance fails loudly: substituting
+  // a different model silently would misprice every call.
+  const decision = resolveRouting(deps.knobs.routing, { policy: deps.policy, confidence: deps.confidence });
+  const model = deps.models[decision.modelId];
+  if (model === undefined) {
+    throw new Error(
+      `runtime: routing policy "${decision.policy}" resolved model "${decision.modelId}" but no model instance was provided — pass RuntimeOptions.models["${decision.modelId}"] (fail loud, never silently substitute)`,
+    );
   }
+  deps.log.info({ policy: decision.policy, modelId: decision.modelId, ...(deps.confidence !== undefined ? { confidence: deps.confidence } : {}) }, "agent facade bound to routing decision");
   const emit = (type: AuditEventInput["type"], payload: unknown) =>
     emitEvent(deps.sql, deps.knobs.audit.batchSize, deps.log, {
       type,
@@ -45,7 +60,7 @@ export function createAgentFacade(deps: AgentFacadeDeps): AgentFacade {
     });
 
   const pricedModel = wrapLanguageModel({
-    model: deps.model,
+    model,
     middleware: [
       {
         wrapGenerate: async ({ doGenerate, model: called }) => {
@@ -60,7 +75,7 @@ export function createAgentFacade(deps: AgentFacadeDeps): AgentFacade {
           const promptTokens = result.usage.inputTokens.total ?? 0;
           const completionTokens = result.usage.outputTokens.total ?? 0;
           const usdCost = (promptTokens * price.inputUsdPerMTok + completionTokens * price.outputUsdPerMTok) / TOKENS_PER_MILLION;
-          await emit("model.call", { model: modelId, promptTokens, completionTokens, usdCost, policy: deps.knobs.agent.defaultPolicy });
+          await emit("model.call", { model: modelId, promptTokens, completionTokens, usdCost, policy: decision.policy });
           deps.log.info({ modelId, promptTokens, completionTokens, usdCost }, "model call complete");
           return result;
         },

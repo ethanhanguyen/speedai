@@ -5,6 +5,8 @@
 // price table or the deployment fails loudly at startup.
 import { type RoutingPolicyName, type Settings } from "@speedai/config";
 
+export type { RoutingPolicyName };
+
 /** The settings→knobs mapping (invariant 3), mirroring runtimeKnobs/auditKnobs. */
 export interface RoutingKnobs {
   defaultPolicy: RoutingPolicyName;
@@ -41,7 +43,7 @@ export interface RoutingDecision {
  * wiring policies by string still gets a loud failure here instead of a silent
  * fallback to the default policy.
  */
-export function resolveRouting(knobs: RoutingKnobs, input: { policy?: RoutingPolicyName; confidence?: number }): RoutingDecision {
+export function resolveRouting(knobs: RoutingKnobs, input: { policy?: RoutingPolicyName | undefined; confidence?: number | undefined }): RoutingDecision {
   const policy = input.policy ?? knobs.defaultPolicy;
   switch (policy) {
     case "default":
