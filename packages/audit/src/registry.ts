@@ -90,6 +90,10 @@ const PayloadSchemas = {
     kind: z.string().min(1),
     severity: z.enum(["info", "warning", "critical"]),
     message: z.string().min(1),
+    // What the alert is about — a workflow name, a budget scope. Drift/budget
+    // cooldown keying is per scope, so one noisy workflow cannot silence
+    // another's alerts.
+    scope: z.string().min(1).nullish(),
   }),
   "escalation.raised": z.object({
     reason: z.string().min(1),
