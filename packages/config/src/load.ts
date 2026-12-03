@@ -27,11 +27,23 @@ function rejectSecretsInOverrides(overrides: unknown, layer: Layer): void {
       `settings.db: secrets and DSNs may only come from env (${Object.values(SECRET_ENV).join(", ")}); found in ${layer} override — remove it from the override.`,
     );
   }
-  const approval = (overrides as Record<string, unknown>)["approval"];
-  if (typeof approval === "object" && approval !== null && "humanlayerApiKey" in approval) {
-    throw new Error(
-      `settings.approval.humanlayerApiKey: secrets may only come from env (${OPTIONAL_SECRET_ENV["approval.humanlayerApiKey"]}); found in ${layer} override — remove it from the override.`,
-    );
+  // Optional secrets by (section, key): an override carrying one is a policy
+  // violation (secrets never live in config files), not a silent drop.
+  const SECRET_OVERRIDE_PATHS: readonly (readonly [string, string, string])[] = [
+    ["approval", "humanlayerApiKey", OPTIONAL_SECRET_ENV["approval.humanlayerApiKey"]],
+    ["artifacts", "s3AccessKeyId", OPTIONAL_SECRET_ENV["artifacts.s3AccessKeyId"]],
+    ["artifacts", "s3SecretAccessKey", OPTIONAL_SECRET_ENV["artifacts.s3SecretAccessKey"]],
+    ["artifacts", "deepgramApiKey", OPTIONAL_SECRET_ENV["artifacts.deepgramApiKey"]],
+    ["connect", "imapPassword", OPTIONAL_SECRET_ENV["connect.imapPassword"]],
+  ];
+  const sections = (overrides as Record<string, unknown>) as Record<string, unknown>;
+  for (const [section, key, envVar] of SECRET_OVERRIDE_PATHS) {
+    const value = sections[section];
+    if (typeof value === "object" && value !== null && key in value) {
+      throw new Error(
+        `settings.${section}.${key}: secrets may only come from env (${envVar}); found in ${layer} override — remove it from the override.`,
+      );
+    }
   }
 }
 
@@ -287,6 +299,63 @@ function mergeRouting(
   return merged;
 }
 
+/**
+ * The artifacts (M4) and connect (M4) sections: top-level knobs plus nested
+ * sub-objects (local/s3/extraction/email), merged recursively per plain-object
+ * level (workflow wins over workspace) so a single deep knob (e.g.
+ * extraction.vlm.modelId) can be overridden without re-declaring its siblings.
+ * Every explicitly-set leaf is recorded with the layer that supplied it
+ * (config.changed observability, invariant 5).
+ */
+function mergeSection(
+  workspace: Record<string, unknown> | undefined,
+  workflow: Record<string, unknown> | undefined,
+  changes: ConfigChange[],
+  section: string,
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...workspace };
+  for (const [key, value] of Object.entries(workspace ?? {})) {
+    if (isPlainObject(value)) {
+      for (const leaf of objectLeaves(value)) {
+        changes.push({ path: `${section}.${key}.${leaf.path}`, layer: "workspace" });
+      }
+    } else if (value !== undefined) {
+      changes.push({ path: `${section}.${key}`, layer: "workspace" });
+    }
+  }
+  for (const [key, value] of Object.entries(workflow ?? {})) {
+    if (value === undefined) {
+      continue;
+    }
+    const existing = merged[key];
+    if (isPlainObject(existing) && isPlainObject(value)) {
+      merged[key] = mergeSection(existing, value, changes, `${section}.${key}`);
+      continue;
+    }
+    merged[key] = value;
+    changes.push({ path: `${section}.${key}`, layer: "workflow" });
+  }
+  return merged;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Dot-paths of every leaf in a plain object (records inside overrides are treated as leaves). */
+function objectLeaves(value: Record<string, unknown>, prefix = ""): { path: string }[] {
+  const out: { path: string }[] = [];
+  for (const [key, child] of Object.entries(value)) {
+    const path = prefix.length === 0 ? key : `${prefix}.${key}`;
+    if (isPlainObject(child)) {
+      out.push(...objectLeaves(child, path));
+    } else if (child !== undefined) {
+      out.push({ path });
+    }
+  }
+  return out;
+}
+
 export function loadSettings(scope: LoadScope = {}): LoadedSettings {
   const env = scope.env ?? process.env;
   const changes: ConfigChange[] = [];
@@ -320,6 +389,8 @@ export function loadSettings(scope: LoadScope = {}): LoadedSettings {
   const secrets = loadSecrets(env);
   const approvalMerged = mergeApproval(workspace?.approval, workflow?.approval, changes);
   const humanlayerApiKey = secrets["approval.humanlayerApiKey"];
+  const artifactsMerged = mergeSection(workspace?.artifacts, workflow?.artifacts, changes, "artifacts");
+  const connectMerged = mergeSection(workspace?.connect, workflow?.connect, changes, "connect");
   const candidate = {
     db: {
       url: secrets["db.url"] ?? "",
@@ -333,6 +404,8 @@ export function loadSettings(scope: LoadScope = {}): LoadedSettings {
     console: mergeConsole(workspace?.console, workflow?.console, changes),
     quality: mergeQuality(workspace?.quality, workflow?.quality, changes),
     routing: mergeRouting(workspace?.routing, workflow?.routing, changes),
+    artifacts: withOptionalSecrets(artifactsMerged, secrets, ["artifacts.s3AccessKeyId", "artifacts.s3SecretAccessKey", "artifacts.deepgramApiKey"]),
+    connect: withOptionalSecrets(connectMerged, secrets, ["connect.imapPassword"]),
     workflow: mergeWorkflow(workspace?.workflow, workflow?.workflow, changes),  };
 
   const result = SettingsSchema.safeParse(candidate);
@@ -344,4 +417,20 @@ export function loadSettings(scope: LoadScope = {}): LoadedSettings {
   }
 
   return { settings: result.data, changes };
+}
+
+/** Attach optional env-carried secrets to a merged section (exactOptionalPropertyTypes-safe). */
+function withOptionalSecrets(
+  merged: Record<string, unknown>,
+  secrets: Record<string, string>,
+  paths: readonly string[],
+): Record<string, unknown> {
+  const result = { ...merged };
+  for (const path of paths) {
+    const value = secrets[path];
+    if (value !== undefined) {
+      result[path.split(".")[1] as string] = value;
+    }
+  }
+  return result;
 }

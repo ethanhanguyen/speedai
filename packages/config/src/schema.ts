@@ -328,6 +328,137 @@ export const RoutingSettingsSchema = z.strictObject({
   pollIntervalMs: RoutingLeafFields.pollIntervalMs.default(60_000),
 });
 
+// ---------------------------------------------------------------- artifacts (M4) --
+
+// Leaf validators without defaults — same reuse pattern as the other sections.
+const ArtifactsLeafFields = {
+  /** Storage driver the content-addressed store uses (deploy-time choice). */
+  driver: z.enum(["local", "s3"]),
+  /** Hard cap on a single stored artifact — oversized puts fail loudly. */
+  maxUploadBytes: z.number().int().min(1),
+  local: z.strictObject({ rootDir: z.string().min(1) }).optional(),
+  s3: z
+    .strictObject({
+      region: z.string().min(1),
+      bucket: z.string().min(1),
+      /** Custom endpoint (MinIO/self-hosted S3). Absent = AWS default resolution. */
+      endpoint: z.url().optional(),
+      keyPrefix: z.string().min(1),
+      forcePathStyle: z.boolean(),
+    })
+    .optional(),
+  extraction: z.strictObject({
+    /**
+     * PDF path (M4 spike decision): "unpdf" only. docling was evaluated and
+     * rejected for v0 — its Python runtime + model weights break the <15min
+     * fresh-deploy gate; see docs/deploy.md for the written tradeoff.
+     */
+    pdf: z.enum(["unpdf"]),
+    /** Image → VLM extraction: model id MUST be priced (runtime.pricing.models). */
+    vlm: z.strictObject({
+      modelId: z.string().min(1),
+      policy: z.enum(ROUTING_POLICIES),
+      prompt: z.string().min(1),
+      maxOutputTokens: z.number().int().min(1),
+    }),
+    /** Audio → ASR path: Deepgram over HTTP (config), not a Python sidecar. */
+    asr: z.enum(["deepgram"]),
+    deepgram: z.strictObject({ model: z.string().min(1), baseUrl: z.url() }),
+  }),
+} as const;
+
+export const ArtifactsSettingsSchema = z
+  .strictObject({
+    ...ArtifactsLeafFields,
+    driver: ArtifactsLeafFields.driver.default("local"),
+    maxUploadBytes: ArtifactsLeafFields.maxUploadBytes.default(26_214_400),
+    local: z.strictObject({ rootDir: z.string().min(1).default(".artifacts") }).prefault({}),
+    extraction: z
+      .strictObject({
+        pdf: ArtifactsLeafFields.extraction.shape.pdf.default("unpdf"),
+        vlm: z
+          .strictObject({
+            modelId: ArtifactsLeafFields.extraction.shape.vlm.shape.modelId.default("mock-model"),
+            policy: ArtifactsLeafFields.extraction.shape.vlm.shape.policy.default("default"),
+            prompt: ArtifactsLeafFields.extraction.shape.vlm.shape.prompt.default(
+              "Extract every readable field from this document image as plain text (merchant, dates, amounts, line items). Output text only.",
+            ),
+            maxOutputTokens: ArtifactsLeafFields.extraction.shape.vlm.shape.maxOutputTokens.default(512),
+          })
+          .prefault({}),
+        asr: ArtifactsLeafFields.extraction.shape.asr.default("deepgram"),
+        deepgram: z
+          .strictObject({
+            model: ArtifactsLeafFields.extraction.shape.deepgram.shape.model.default("nova-2"),
+            baseUrl: ArtifactsLeafFields.extraction.shape.deepgram.shape.baseUrl.default("https://api.deepgram.com/v1/listen"),
+          })
+          .prefault({}),
+      })
+      .prefault({}),
+    // Optional secrets, env-only (see OPTIONAL_SECRET_ENV): present only when the
+    // deployment carries them; the schema's superRefine enforces presence when the
+    // corresponding driver/path is selected.
+    s3AccessKeyId: z.string().min(1).optional(),
+    s3SecretAccessKey: z.string().min(1).optional(),
+    deepgramApiKey: z.string().min(1).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.driver === "s3" && value.s3 === undefined) {
+      ctx.addIssue({ code: "custom", path: ["s3"], message: "the s3 artifacts driver is selected but settings.artifacts.s3 is missing (region, bucket, keyPrefix)" });
+    }
+    if (value.driver === "local" && value.local === undefined) {
+      ctx.addIssue({ code: "custom", path: ["local"], message: "the local artifacts driver is selected but settings.artifacts.local.rootDir is missing" });
+    }
+    if (value.driver === "s3") {
+      if (value.s3AccessKeyId === undefined) {
+        ctx.addIssue({ code: "custom", path: ["s3AccessKeyId"], message: "the s3 artifacts driver is selected but its access key is missing — set SPEEDAI_S3_ACCESS_KEY_ID in the environment (secrets never live in config files)" });
+      }
+      if (value.s3SecretAccessKey === undefined) {
+        ctx.addIssue({ code: "custom", path: ["s3SecretAccessKey"], message: "the s3 artifacts driver is selected but its secret key is missing — set SPEEDAI_S3_SECRET_ACCESS_KEY in the environment (secrets never live in config files)" });
+      }
+    }
+  });
+
+// ---------------------------------------------------------------- connect (M4) --
+
+// Leaf validators without defaults — same reuse pattern as the other sections.
+const ConnectLeafFields = {
+  email: z.strictObject({
+    /** "mock" = fixtures (CI/dev); "imap" = the production IMAP adapter (connect). */
+    provider: z.enum(["mock", "imap"]),
+    imap: z
+      .strictObject({
+        host: z.string().min(1),
+        port: z.number().int().min(1).max(65_535),
+        secure: z.boolean(),
+        user: z.string().min(1),
+      })
+      .optional(),
+  }),
+} as const;
+
+export const ConnectSettingsSchema = z
+  .strictObject({
+    email: z
+      .strictObject({
+        provider: ConnectLeafFields.email.shape.provider.default("mock"),
+        imap: ConnectLeafFields.email.shape.imap,
+      })
+      .prefault({}),
+    // Optional secret, env-only (see OPTIONAL_SECRET_ENV).
+    imapPassword: z.string().min(1).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.email.provider === "imap") {
+      if (value.email.imap === undefined) {
+        ctx.addIssue({ code: "custom", path: ["email", "imap"], message: "the imap email provider is selected but settings.connect.email.imap is missing (host, port, user)" });
+      }
+      if (value.imapPassword === undefined) {
+        ctx.addIssue({ code: "custom", path: ["imapPassword"], message: "the imap email provider is selected but its password is missing — set SPEEDAI_IMAP_PASSWORD in the environment (secrets never live in config files)" });
+      }
+    }
+  });
+
 export const SettingsSchema = z.object({
   db: DbSettingsSchema,
   log: LogSettingsSchema,
@@ -337,6 +468,8 @@ export const SettingsSchema = z.object({
   console: ConsoleSettingsSchema.prefault({}),
   quality: QualitySettingsSchema.prefault({}),
   routing: RoutingSettingsSchema.prefault({}),
+  artifacts: ArtifactsSettingsSchema.prefault({}),
+  connect: ConnectSettingsSchema.prefault({}),
   workflow: WorkflowSettingsSchema.prefault({}),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -408,6 +541,32 @@ export const OverridesSchema = z.strictObject({
     budgets: RoutingLeafFields.budgets.optional(),
     pollIntervalMs: RoutingLeafFields.pollIntervalMs.optional(),
   }).optional(),
+  artifacts: z.strictObject({
+    driver: ArtifactsLeafFields.driver.optional(),
+    maxUploadBytes: ArtifactsLeafFields.maxUploadBytes.optional(),
+    local: ArtifactsLeafFields.local,
+    s3: ArtifactsLeafFields.s3,
+    extraction: z.strictObject({
+      pdf: ArtifactsLeafFields.extraction.shape.pdf.optional(),
+      vlm: z.strictObject({
+        modelId: ArtifactsLeafFields.extraction.shape.vlm.shape.modelId.optional(),
+        policy: ArtifactsLeafFields.extraction.shape.vlm.shape.policy.optional(),
+        prompt: ArtifactsLeafFields.extraction.shape.vlm.shape.prompt.optional(),
+        maxOutputTokens: ArtifactsLeafFields.extraction.shape.vlm.shape.maxOutputTokens.optional(),
+      }).optional(),
+      asr: ArtifactsLeafFields.extraction.shape.asr.optional(),
+      deepgram: z.strictObject({
+        model: ArtifactsLeafFields.extraction.shape.deepgram.shape.model.optional(),
+        baseUrl: ArtifactsLeafFields.extraction.shape.deepgram.shape.baseUrl.optional(),
+      }).optional(),
+    }).optional(),
+  }).optional(),
+  connect: z.strictObject({
+    email: z.strictObject({
+      provider: ConnectLeafFields.email.shape.provider.optional(),
+      imap: ConnectLeafFields.email.shape.imap,
+    }).optional(),
+  }).optional(),
 });
 export type SettingsOverrides = z.infer<typeof OverridesSchema>;
 
@@ -431,6 +590,10 @@ export type SecretPath = keyof typeof SECRET_ENV;
  */
 export const OPTIONAL_SECRET_ENV = {
   "approval.humanlayerApiKey": "SPEEDAI_HUMANLAYER_API_KEY",
+  "artifacts.s3AccessKeyId": "SPEEDAI_S3_ACCESS_KEY_ID",
+  "artifacts.s3SecretAccessKey": "SPEEDAI_S3_SECRET_ACCESS_KEY",
+  "artifacts.deepgramApiKey": "SPEEDAI_DEEPGRAM_API_KEY",
+  "connect.imapPassword": "SPEEDAI_IMAP_PASSWORD",
 } as const satisfies Record<string, string>;
 export type OptionalSecretPath = keyof typeof OPTIONAL_SECRET_ENV;
 
