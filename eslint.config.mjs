@@ -91,7 +91,7 @@ export default tseslint.config(
     // and test fixtures bootstrap their own environment (spawning workers, harness
     // DSNs); production code paths may not.
     files: ["{packages,apps,workflows}/**/*.ts"],
-    ignores: ["packages/config/**/*.ts", "**/*.test.ts", "packages/runtime/test/**", "apps/inbox/test/**", "apps/console/src/dev.ts"],
+    ignores: ["packages/config/**/*.ts", "**/*.test.ts", "packages/runtime/test/**", "apps/inbox/test/**", "workflows/contracts/test/**", "apps/console/src/dev.ts"],
     rules: {
       "no-restricted-syntax": [
         "error",

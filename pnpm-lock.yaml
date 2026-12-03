@@ -409,7 +409,45 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.7)(vite@8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
-  workflows/contracts: {}
+  workflows/contracts:
+    dependencies:
+      '@speedai/approval':
+        specifier: workspace:*
+        version: link:../../packages/approval
+      '@speedai/artifacts':
+        specifier: workspace:*
+        version: link:../../packages/artifacts
+      '@speedai/audit':
+        specifier: workspace:*
+        version: link:../../packages/audit
+      '@speedai/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@speedai/quality':
+        specifier: workspace:*
+        version: link:../../packages/quality
+      '@speedai/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      postgres:
+        specifier: ^3.4.10
+        version: 3.4.10
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.7
+        version: 22.20.7
+      tsx:
+        specifier: ^4.20.6
+        version: 4.23.15
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.7)(vite@8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   workflows/dealflow:
     dependencies:

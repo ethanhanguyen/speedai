@@ -8,6 +8,23 @@
     ".": "./src/index.ts"
   },
   "scripts": {
+    "harness": "tsx src/harness.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@speedai/approval": "workspace:*",
+    "@speedai/artifacts": "workspace:*",
+    "@speedai/audit": "workspace:*",
+    "@speedai/config": "workspace:*",
+    "@speedai/quality": "workspace:*",
+    "@speedai/runtime": "workspace:*",
+    "postgres": "^3.4.10",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
   }
 }

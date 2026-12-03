@@ -1,5 +1,5 @@
 {
   "$schema": "./node_modules/knip/schema.json",
-  "ignore": ["packages/runtime/test/**", "apps/inbox/test/**"],
+  "ignore": ["packages/runtime/test/**", "apps/inbox/test/**", "workflows/contracts/test/**"],
   "include": ["exports", "types", "dependencies", "unlisted", "binaries", "duplicates"]
 }
