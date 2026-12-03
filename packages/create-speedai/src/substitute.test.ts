@@ -64,20 +64,19 @@ describe("contracts tokens → ndas", () => {
     return;
   }
   const apply = (text: string): string => applySubstitutions(text, tokens, ndas);
+  const substitute = (text: string): string => substituteSource(text, "src/x.ts", tokens, ndas);
 
   it("renames plurals everywhere they embed", () => {
-    expect(apply('settings.workflow["contracts"]')).toBe('settings.workflow["ndas"]');
-    expect(apply("createContractsWorkflow")).toBe("createNdasWorkflow");
-    expect(apply('"contracts-review" | "contracts-baseline"')).toBe('"ndas-review" | "ndas-baseline"');
-    expect(apply("@speedai-workflows/contracts")).toBe("@speedai-workflows/ndas");
+    expect(substitute('settings.workflow["contracts"]')).toBe('settings.workflow["ndas"]');
+    expect(substitute("createContractsWorkflow")).toBe("createNdasWorkflow");
+    expect(substitute('"contracts-review" | "contracts-baseline"')).toBe('"ndas-review" | "ndas-baseline"');
+    expect(substitute("@speedai-workflows/contracts")).toBe("@speedai-workflows/ndas");
   });
 
   it("renames the singular word including camelCase suffixes", () => {
-    const vendorPapers = deriveNameForms("vendor-papers");
-    const apply = (text: string): string => applySubstitutions(text, tokens, vendorPapers);
-    expect(apply("submitContract(contractId)")).toBe("submitVendorPaper(vendorPaperId)");
-    expect(apply("ContractsConfigSchema")).toBe("VendorPapersConfigSchema");
-    expect(apply('decisionGrader("contract-decision")')).toBe('decisionGrader("vendor-paper-decision")');
+    expect(substitute("submitContract(contractId)")).toBe("submitNda(ndaId)");
+    expect(substitute("ContractsConfigSchema")).toBe("NdasConfigSchema");
+    expect(substitute('decisionGrader("contract-decision")')).toBe('decisionGrader("nda-decision")');
   });
 
   it("keeps case-insensitive string pairs matched: doc text and config patterns stay the same letters", () => {
@@ -93,7 +92,7 @@ describe("contracts tokens → ndas", () => {
     // config regex pattern — all must remain case-insensitively equal.
     const pascalLine = substitute('lines.push("Contract type: NDA");');
     const reply = substitute('{ field: "contractType", reply: "Contract type: NDA" },');
-    const regexSource = substitute('contractType: "contract type:\\\\s*([^\\\\n]+)",');
+    const regexSource = substitute('contractType: "contract type:\\s*([^\\n]+)",');
     expect(pascalLine).toContain('"Vendor-Paper type: NDA"');
     expect(reply).toContain('reply: "Vendor-Paper type: NDA"');
     expect(regexSource).toContain("vendorPaperType: \"vendor-paper type:");
@@ -112,13 +111,13 @@ describe("contracts tokens → ndas", () => {
 
   it("regression: hyphenated names keep identifiers valid — camelCase-embedded occurrences take the camel form", () => {
     const vendorPapers = deriveNameForms("vendor-papers");
-    const apply = (text: string): string => applySubstitutions(text, tokens, vendorPapers);
-    expect(apply("contractsGraders, contractsScenarios")).toBe("vendorPapersGraders, vendorPapersScenarios");
-    expect(apply("submitContract(contractId)")).toBe("submitVendorPaper(vendorPaperId)");
+    const substitute = (text: string): string => substituteSource(text, "src/x.ts", tokens, vendorPapers);
+    expect(substitute("contractsGraders, contractsScenarios")).toBe("vendorPapersGraders, vendorPapersScenarios");
+    expect(substitute("submitContract(contractId)")).toBe("submitVendorPaper(vendorPaperId)");
     // Schema constants in a code position take the underscore form — asserted
-    // through substituteSource in the source-aware test below.
-    expect(apply('settings.workflow["contracts"]')).toBe('settings.workflow["vendor-papers"]');
-    expect(apply('"contracts-review"')).toBe('"vendor-papers-review"');
+    // in the source-aware test below.
+    expect(substitute('settings.workflow["contracts"]')).toBe('settings.workflow["vendor-papers"]');
+    expect(substitute('"contracts-review"')).toBe('"vendor-papers-review"');
   });
 
   it("regression: TypeScript sources keep bare identifiers valid — strings and comments take the declared forms", () => {
