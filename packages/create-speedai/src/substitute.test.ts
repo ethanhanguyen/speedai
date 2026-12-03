@@ -45,6 +45,14 @@ describe("dealflow tokens → grants", () => {
   it("renames path segments", () => {
     expect(substitutePath("src/dealflow.ts", tokens, grants)).toBe("src/grants.ts");
   });
+
+  it("regression: hyphenated names never inject a hyphen into an identifier (the vendor-papers crash)", () => {
+    const dealDesk = deriveNameForms("deal-desk");
+    const apply = (text: string): string => applySubstitutions(text, tokens, dealDesk);
+    expect(apply("dealflowGraders, dealflowScenarios")).toBe("dealDeskGraders, dealDeskScenarios");
+    expect(apply('settings.workflow["dealflow"]')).toBe('settings.workflow["deal-desk"]');
+    expect(apply('"dealflow-triage"')).toBe('"deal-desk-triage"');
+  });
 });
 
 describe("contracts tokens → ndas", () => {
@@ -78,5 +86,15 @@ describe("contracts tokens → ndas", () => {
 
   it("renames path segments including the singular data-model file", () => {
     expect(substitutePath("src/contract.ts", tokens, ndas)).toBe("src/nda.ts");
+  });
+
+  it("regression: hyphenated names keep identifiers valid — camelCase-embedded occurrences take the camel form", () => {
+    const vendorPapers = deriveNameForms("vendor-papers");
+    const apply = (text: string): string => applySubstitutions(text, tokens, vendorPapers);
+    expect(apply("contractsGraders, contractsScenarios")).toBe("vendorPapersGraders, vendorPapersScenarios");
+    expect(apply("submitContract(contractId)")).toBe("submitVendorPaper(vendorPaperId)");
+    expect(apply("CONTRACT_REF_SCHEMA")).toBe("VENDOR_PAPER_REF_SCHEMA");
+    expect(apply('settings.workflow["contracts"]')).toBe('settings.workflow["vendor-papers"]');
+    expect(apply('"contracts-review"')).toBe('"vendor-papers-review"');
   });
 });

@@ -39,18 +39,22 @@ describe("deriveNameForms", () => {
       kebab: "grants",
       pascal: "Grants",
       scream: "GRANTS",
+      camel: "grants",
       kebabSing: "grant",
       pascalSing: "Grant",
       screamSing: "GRANT",
+      camelSing: "grant",
     });
   });
 
   it("derives all forms for a hyphenated plural name", () => {
     const forms = deriveNameForms("vendor-papers");
     expect(forms.pascal).toBe("VendorPapers");
+    expect(forms.camel).toBe("vendorPapers");
     expect(forms.scream).toBe("VENDOR_PAPERS");
     expect(forms.kebabSing).toBe("vendor-paper");
     expect(forms.pascalSing).toBe("VendorPaper");
+    expect(forms.camelSing).toBe("vendorPaper");
   });
 
   it("reuses a singular name for both forms", () => {
@@ -58,5 +62,6 @@ describe("deriveNameForms", () => {
     expect(forms.kebabSing).toBe("nda");
     expect(forms.pascalSing).toBe("Nda");
     expect(forms.screamSing).toBe("NDA");
+    expect(forms.camelSing).toBe("nda");
   });
 });

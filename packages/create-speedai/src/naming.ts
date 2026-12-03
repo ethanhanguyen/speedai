@@ -22,12 +22,16 @@ export interface NameForms {
   pascal: string;
   /** SCREAMING_SNAKE — schema constants. */
   scream: string;
+  /** camelCase (lowercase-first pascal) — the pack word embedded mid-identifier (contractsGraders). */
+  camel: string;
   /** Singular kebab ("grants" → "grant"); singular names reuse themselves. */
   kebabSing: string;
   /** Singular Pascal. */
   pascalSing: string;
   /** Singular SCREAMING_SNAKE. */
   screamSing: string;
+  /** Singular camelCase (contractId). */
+  camelSing: string;
 }
 
 /** Derive every name form the scaffold needs from the validated kebab name. */
@@ -36,6 +40,7 @@ export function deriveNameForms(kebab: string): NameForms {
     .split("-")
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join("");
+  const camel = pascal.charAt(0).toLowerCase() + pascal.slice(1);
   const scream = kebab
     .split("-")
     .map((part) => part.toUpperCase())
@@ -46,5 +51,9 @@ export function deriveNameForms(kebab: string): NameForms {
   const singular = kebab.endsWith("s") ? kebab.slice(0, -1) : kebab;
   const pascalSing = pascal.endsWith("s") ? pascal.slice(0, -1) : pascal;
   const screamSing = scream.endsWith("S") ? scream.slice(0, -1) : scream;
-  return { kebab, pascal, scream, kebabSing: singular, pascalSing, screamSing };
+  return { kebab, pascal, scream, camel, kebabSing: singular, pascalSing, screamSing, camelSing: camelSingOf(pascalSing) };
+}
+
+function camelSingOf(pascalSing: string): string {
+  return pascalSing.charAt(0).toLowerCase() + pascalSing.slice(1);
 }
