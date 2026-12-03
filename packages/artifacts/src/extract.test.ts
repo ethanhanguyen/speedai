@@ -212,6 +212,6 @@ describe("extraction pipeline", () => {
         contentHash: audioHash,
         contentType: "audio/wav",
       }),
-    ).rejects.toThrow(/SPEEDAI_DEEPGRAM_API_KEY/);
+    ).rejects.toThrow(/SPEEDAI_ASR_API_KEY/);
   });
 });

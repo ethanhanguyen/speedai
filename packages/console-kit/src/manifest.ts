@@ -12,6 +12,7 @@ import { EVENT_REGISTRY, type AuditEventType } from "@speedai/audit/registry";
 import type { ComponentType } from "react";
 import { AuditExplorer } from "./components/audit-explorer.tsx";
 import { ApprovalsCard } from "./components/approvals-card.tsx";
+import { CaseView } from "./components/case-view.tsx";
 import { DigestView } from "./components/digest-view.tsx";
 import { QualityCard } from "./components/quality-card.tsx";
 import { QueueCard } from "./components/queue-card.tsx";
@@ -51,6 +52,7 @@ export const PROJECTIONS: readonly ProjectionEntry[] = [
   projection("spend-card", "simple", ["model.call"], SpendCard),
   projection("digest-view", "simple", ["digest.emitted", "action.executed"], DigestView),
   projection("run-list", "power", ["task.intake", "task.state"], RunList),
+  projection("case-view", "power", ["task.intake", "task.state"], CaseView),
   projection("run-trace", "power", ["task.intake", "task.state", "step.checkpoint", "model.call", "tool.call", "artifact.stored", "artifact.extracted", "action.executed", "config.changed", "escalation.raised"], TraceViewer),
   projection("replay-player", "power", ["task.intake", "task.state", "step.checkpoint", "model.call", "tool.call", "artifact.stored", "artifact.extracted", "approval.request", "approval.decision", "action.executed", "eval.verdict", "alert.raised", "escalation.raised"], ReplayPlayer),
   projection("audit-explorer", "power", EVERY_AUDIT_EVENT_TYPE, AuditExplorer),
@@ -63,6 +65,7 @@ export type { QualityCardProps } from "./components/quality-card.tsx";
 export type { QueueCardProps } from "./components/queue-card.tsx";
 export type { ReplayPlayerProps } from "./components/replay-player.tsx";
 export type { RunListProps } from "./components/run-list.tsx";
+export type { CaseViewProps } from "./components/case-view.tsx";
 export type { SpendCardProps } from "./components/spend-card.tsx";
 export type { TraceViewerProps } from "./components/trace-viewer.tsx";
 /** Event types whitelisted as internal-only (must never be required to surface). */

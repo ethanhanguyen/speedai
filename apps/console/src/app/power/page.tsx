@@ -11,6 +11,9 @@ export default function PowerPage(): React.ReactElement {
           Overview
         </a>
         <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Runs</span>
+        <a href="/power/cases" className="text-sm text-zinc-500 hover:text-[var(--accent)] dark:text-zinc-400">
+          Cases
+        </a>
         <a href="/power/audit" className="text-sm text-zinc-500 hover:text-[var(--accent)] dark:text-zinc-400">
           Audit log
         </a>

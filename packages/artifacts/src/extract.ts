@@ -36,7 +36,7 @@ export interface ExtractionOutput {
   outputRef: string;
 }
 
-export interface ExtractorDeps {
+interface ExtractorDeps {
   sql: Sql;
   store: ArtifactStore;
   batchSize: number;
@@ -60,7 +60,7 @@ export async function extractArtifact(
   const text = await extractor.extract(bytes, context);
   if (text.trim().length === 0) {
     throw new Error(
-      `artifacts: extractor "${extractor.name}" produced no text for ${input.contentHash} — failing loudly instead of storing an empty extraction`,
+      `artifacts: extractor extractor <${extractor.name}> produced no text for ${input.contentHash} — failing loudly instead of storing an empty extraction`,
     );
   }
   const output = await deps.store.put({
@@ -108,7 +108,7 @@ function selectExtractor(extractors: Extractors, contentType: string): { name: E
   if (contentType.startsWith(CONTENT_TYPE_PREFIXES.audio)) {
     return extractors.audio;
   }
-  throw new Error(`artifacts: no extractor is configured for content type "${contentType}" — unsupported artifact`);
+  throw new Error(`artifacts: no extractor is configured for content type <${contentType}> — unsupported artifact`);
 }
 
 // ------------------------------------------------------------------ pdf/docx --
@@ -137,7 +137,7 @@ export function createTextExtractors(): { pdf: Extractors["pdf"]; docx: Extracto
 
 // ------------------------------------------------------------------- vlm/asr --
 
-export interface VlmExtractorOptions {
+interface VlmExtractorOptions {
   settings: Settings;
   /** The model instance bound to the configured extraction model id — fail loud when absent. */
   model: LanguageModelV4;
@@ -190,7 +190,7 @@ export function createVlmExtractor(options: VlmExtractorOptions): Extractors["im
   };
 }
 
-export interface AsrExtractorOptions {
+interface AsrExtractorOptions {
   settings: Settings;
   apiKey?: string | undefined;
   /** Injectable fetch — tests run against a fake; production uses globalThis.fetch. */
@@ -210,7 +210,7 @@ export function createAsrExtractor(options: AsrExtractorOptions): Extractors["au
     extract: async (bytes, context) => {
       if (options.apiKey === undefined || options.apiKey.length === 0) {
         throw new Error(
-          "artifacts: audio extraction is configured but no ASR API key is present — set SPEEDAI_DEEPGRAM_API_KEY in the environment (secrets never live in config files)",
+          "artifacts: audio extraction is configured but no ASR API key is present — set SPEEDAI_ASR_API_KEY in the environment (secrets never live in config files)",
         );
       }
       const url = `${asr.baseUrl}?model=${encodeURIComponent(asr.model)}`;

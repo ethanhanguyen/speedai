@@ -111,7 +111,7 @@ function createSendReplyTool(deps: { settings: Settings; transport: MailTranspor
   };
 }
 
-export interface TriageDeps {
+interface TriageDeps {
   adapter: EmailAdapter;
   settings: Settings;
   config: InboxConfig;

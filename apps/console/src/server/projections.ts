@@ -6,6 +6,7 @@ import { auditKnobs, exportEvents, readEvents, type AuditEventRecord, type Audit
 import { createLogger, type Logger } from "@speedai/config";
 import {
   buildApprovalsCard,
+  buildCaseView,
   buildDigestView,
   buildQueueCard,
   buildQualityCard,
@@ -83,6 +84,15 @@ export async function runList(ctx: ConsoleContext): Promise<ReturnType<typeof bu
   const events = await scanWorkspaceEvents(ctx, log, ["task.intake", "task.state", "escalation.raised"]);
   const model = buildRunList(events);
   log.info({ runs: model.runs.length, scanned: events.length }, "run list projected from the audit log");
+  return model;
+}
+
+/** Power-mode case view (M4): runs grouped by the case they attach to. */
+export async function caseView(ctx: ConsoleContext): Promise<ReturnType<typeof buildCaseView>> {
+  const log = createLogger(ctx.settings, { workspaceId: ctx.workspaceId });
+  const events = await scanWorkspaceEvents(ctx, log, ["task.intake", "task.state"]);
+  const model = buildCaseView(events);
+  log.info({ cases: model.cases.length, scanned: events.length }, "case view projected from the audit log");
   return model;
 }
 

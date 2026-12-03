@@ -367,6 +367,51 @@ export function buildReplay(events: readonly AuditEventRecord[]): ReplayModel {
   };
 }
 
+// ---------------------------------------------------------------- case view (power, M4) --
+
+export interface CaseRun {
+  taskId: string;
+  title: string;
+  status: QueueTaskStatus;
+  updatedAt: string;
+}
+
+export interface CaseView {
+  caseId: string;
+  runs: CaseRun[];
+}
+
+export interface CaseViewModel {
+  cases: CaseView[];
+}
+
+/**
+ * Build the case view: runs grouped by the case they attach to, straight from
+ * task.intake payloads (the caseId is a payload field — no new event type) and
+ * the same task.state transitions the queue card reads. The console never
+ * re-derives case membership from any other table (invariant 2).
+ */
+export function buildCaseView(events: readonly AuditEventRecord[]): CaseViewModel {
+  const caseOfTask = new Map<string, string>();
+  for (const event of asTyped(events)) {
+    if (event.type === "task.intake" && event.taskId !== null && event.payload.caseId !== undefined && event.payload.caseId !== null) {
+      caseOfTask.set(event.taskId, event.payload.caseId);
+    }
+  }
+  const { tasks } = buildQueueCard(events);
+  const cases = new Map<string, CaseView>();
+  for (const task of tasks) {
+    const caseId = caseOfTask.get(task.taskId);
+    if (caseId === undefined) {
+      continue;
+    }
+    const entry = cases.get(caseId) ?? { caseId, runs: [] };
+    entry.runs.push({ taskId: task.taskId, title: task.title, status: task.status, updatedAt: task.updatedAt });
+    cases.set(caseId, entry);
+  }
+  return { cases: [...cases.values()] };
+}
+
 // ---------------------------------------------------------------- spend card (simple, M3) --
 
 export interface SpendByDay {

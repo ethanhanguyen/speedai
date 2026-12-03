@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { AuditEventInput, AuditEventRecord, AuditEventType } from "@speedai/audit";
 import { parseEventRecord } from "@speedai/audit";
-import { buildApprovalsCard, buildDigestView, buildQueueCard, buildQualityCard, buildReplay, buildRunList, buildSpendCard, buildTrace, describeEvent, statusLabel } from "./projections.ts";
+import { buildApprovalsCard, buildCaseView, buildDigestView, buildQueueCard, buildQualityCard, buildReplay, buildRunList, buildSpendCard, buildTrace, describeEvent, statusLabel } from "./projections.ts";
 
 let seqCounter = 0;
 
@@ -169,5 +169,23 @@ describe("spend card projection (M3)", () => {
     expect(model.totalUsd).toBe(0);
     expect(model.byModel).toEqual([]);
     expect(model.byDay).toEqual([]);
+  });
+});
+
+describe("case view projection (M4)", () => {
+  it("groups runs by the caseId on their task.intake payload — the log is the only source", () => {
+    const events: AuditEventInput[] = [
+      { type: "task.intake", workspaceId: "ws", taskId: "t1", payload: { trigger: "emailInbound", title: "first run", caseId: "case-1" } },
+      { type: "task.intake", workspaceId: "ws", taskId: "t2", payload: { trigger: "emailInbound", title: "unattached run" } },
+      { type: "task.intake", workspaceId: "ws", taskId: "t3", payload: { trigger: "manual", title: "second run", caseId: "case-1" } },
+      { type: "task.state", workspaceId: "ws", taskId: "t1", payload: { from: "queued", to: "completed", reason: "runner finished" } },
+      { type: "task.state", workspaceId: "ws", taskId: "t3", payload: { from: "queued", to: "running", reason: "claimed by worker" } },
+    ];
+    const model = buildCaseView(events.map(record));
+    expect(model.cases.length).toBe(1);
+    const onlyCase = model.cases[0];
+    expect(onlyCase?.caseId).toBe("case-1");
+    expect(onlyCase?.runs.map((run) => run.taskId)).toEqual(["t1", "t3"]);
+    expect(onlyCase?.runs.map((run) => run.status)).toEqual(["completed", "running"]);
   });
 });

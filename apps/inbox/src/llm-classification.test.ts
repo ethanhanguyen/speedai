@@ -1,14 +1,14 @@
 // LLM classification path (M1c): enabled via the workflow config layer, the
 // classifier calls the agent facade — with the mock model this stays offline and
 // free in CI. Rules still run first; only an inconclusive email reaches the model.
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readEvents } from "@speedai/audit";
 import { MockLanguageModelV4 } from "ai/test";
 import type { LanguageModelV4GenerateResult } from "@ai-sdk/provider";
 import { createRuntimeTestDb, testSettings, waitForTaskStatus, type RuntimeTestDb } from "@speedai/runtime/testing";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { createInboxApp, MockEmailAdapter, seedInbox } from "./index.ts";
 
 let db: RuntimeTestDb;

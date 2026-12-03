@@ -4,10 +4,10 @@
 // denied query — the adversarial isolation tests prove it, not just a code
 // comment.
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { runMigrations } from "@speedai/audit";
 import { z } from "zod";
 import type { Sql } from "postgres";
-import { join } from "node:path";
 
 export const MEMORY_MIGRATION_FILES = ["0001_memory_init.sql"] as const;
 
@@ -109,7 +109,7 @@ export function createMemoryStore(options: { sql: Sql; log: { info: (obj: Record
       const parsed = schema.safeParse(input.payload);
       if (!parsed.success) {
         throw new Error(
-          `memory: record of kind "${input.kind}" failed payload validation — ${parsed.error.issues.map((issue) => issue.message).join("; ")}`,
+          `memory: record of kind <${input.kind}> failed payload validation — ${parsed.error.issues.map((issue) => issue.message).join("; ")}`,
         );
       }
       const recordId = randomUUID();

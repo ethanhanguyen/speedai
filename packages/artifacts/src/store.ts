@@ -88,7 +88,7 @@ export function createArtifactStore(options: ArtifactStoreOptions): ArtifactStor
       const [algorithm, ...rest] = contentHash.split(":");
       const digest = rest.join(":");
       if (algorithm !== HASH_ALGORITHM || digest.length === 0) {
-        throw new Error(`artifacts: content hash "${contentHash}" is not a ${HASH_ALGORITHM} reference — refusing to resolve it`);
+        throw new Error(`artifacts: content hash <${contentHash}> is not a ${HASH_ALGORITHM} reference — refusing to resolve it`);
       }
       // Workspace namespace is enforced here: a caller can only resolve hashes
       // inside its own prefix (adversarial isolation tests cover escape attempts).
@@ -97,7 +97,7 @@ export function createArtifactStore(options: ArtifactStoreOptions): ArtifactStor
       const actual = createHash(HASH_ALGORITHM).update(bytes).digest("hex");
       if (actual !== digest) {
         throw new Error(
-          `artifacts: content at "${key}" hashes to ${actual}, expected ${digest} — the store is corrupted or the reference is stale`,
+          `artifacts: content at <${key}> hashes to ${actual}, expected ${digest} — the store is corrupted or the reference is stale`,
         );
       }
       return bytes;

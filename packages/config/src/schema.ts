@@ -592,7 +592,7 @@ export const OPTIONAL_SECRET_ENV = {
   "approval.humanlayerApiKey": "SPEEDAI_HUMANLAYER_API_KEY",
   "artifacts.s3AccessKeyId": "SPEEDAI_S3_ACCESS_KEY_ID",
   "artifacts.s3SecretAccessKey": "SPEEDAI_S3_SECRET_ACCESS_KEY",
-  "artifacts.deepgramApiKey": "SPEEDAI_DEEPGRAM_API_KEY",
+  "artifacts.deepgramApiKey": "SPEEDAI_ASR_API_KEY",
   "connect.imapPassword": "SPEEDAI_IMAP_PASSWORD",
 } as const satisfies Record<string, string>;
 export type OptionalSecretPath = keyof typeof OPTIONAL_SECRET_ENV;

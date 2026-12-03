@@ -12,8 +12,6 @@
 // same EmailAdapter interface.
 import type { EmailAdapter, EmailAttachment, EmailMessage } from "./types.ts";
 
-export type { EmailAdapter, EmailAttachment, EmailMessage } from "./types.ts";
-
 /** The subset of ImapFlow's surface the adapter uses (fake-able in tests). */
 export interface ImapClientLike {
   connect(): Promise<void>;
@@ -101,7 +99,7 @@ export function createImapEmailAdapter(options: ImapAdapterOptions): EmailAdapte
 
 async function toMessage(client: ImapClientLike, raw: ImapFetchMessage, folder: string): Promise<EmailMessage> {
   if (raw.envelope === undefined) {
-    throw new Error(`connect: IMAP message ${String(raw.uid)} in "${folder}" has no envelope — refusing to fabricate an empty email`);
+    throw new Error(`connect: IMAP message ${String(raw.uid)} in <${folder}> has no envelope — refusing to fabricate an empty email`);
   }
   const attachments: EmailAttachment[] = [];
   let body = "";

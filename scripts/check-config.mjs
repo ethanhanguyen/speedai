@@ -16,7 +16,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-const DOMAIN_PACKAGES = ["packages/audit", "packages/runtime", "packages/approval", "packages/quality", "packages/routing", "packages/console-kit"];
+const DOMAIN_PACKAGES = ["packages/audit", "packages/runtime", "packages/approval", "packages/quality", "packages/routing", "packages/console-kit", "packages/artifacts", "packages/connect", "packages/memory"];
 const APP_DIRS = ["apps", "workflows"];
 const MODEL_NAME_PATTERN = /gpt|claude|gemini|deepgram|whisper|openai|anthropic|sonnet|haiku|opus|llama|mistral|ollama/i;
 // Five whitespace-separated fields of cron vocabulary — a schedule, not prose.
@@ -56,7 +56,10 @@ function stripComments(text) {
 
 function scanLiterals(file, text) {
   const clean = stripComments(text);
-  const literal = /(['"`])([^'"\\]*?)\1/g;
+  // Escape-aware literal lexing: \-escapes inside a string are consumed, so a
+  // string like "line\n" cannot desynchronize quote pairing (which would
+  // mis-scan the rest of the file).
+  const literal = /(['"`])((?:\\.|(?!\1)[^\\])*)\1/g;
   for (const match of clean.matchAll(literal)) {
     const value = match[2] ?? "";
     if (MODEL_NAME_PATTERN.test(value) && !ALLOWED_MODEL_IDS.has(value.trim())) {

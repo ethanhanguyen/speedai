@@ -30,7 +30,7 @@ export function createS3Driver(options: S3DriverOptions): ArtifactDriver {
       );
       const body = result.Body;
       if (body === undefined) {
-        throw new Error(`artifacts: s3 object "${key}" in bucket "${options.bucket}" has no body — the store is inconsistent`);
+        throw new Error(`artifacts: s3 object <${key}> in bucket <${options.bucket}> has no body — the store is inconsistent`);
       }
       return body.transformToByteArray();
     },

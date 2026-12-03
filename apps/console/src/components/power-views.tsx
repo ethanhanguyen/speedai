@@ -9,6 +9,8 @@ import {
   PROJECTIONS,
   type AuditExplorerProps,
   type AuditPageResponse,
+  type CaseViewProps,
+  type CaseViewResponse,
   type ReplayPlayerProps,
   type RunDetailResponse,
   type RunListProps,
@@ -18,13 +20,15 @@ import {
 import { fetchJson } from "../lib/client";
 
 const runListEntry = PROJECTIONS.find((projection) => projection.id === "run-list");
+const caseEntry = PROJECTIONS.find((projection) => projection.id === "case-view");
 const traceEntry = PROJECTIONS.find((projection) => projection.id === "run-trace");
 const replayEntry = PROJECTIONS.find((projection) => projection.id === "replay-player");
 const explorerEntry = PROJECTIONS.find((projection) => projection.id === "audit-explorer");
-if (runListEntry === undefined || traceEntry === undefined || replayEntry === undefined || explorerEntry === undefined) {
+if (runListEntry === undefined || caseEntry === undefined || traceEntry === undefined || replayEntry === undefined || explorerEntry === undefined) {
   throw new Error("power-mode projections missing from the manifest — the surface check should have failed first");
 }
 const RunList = runListEntry.component as ComponentType<RunListProps>;
+const CaseViewCard = caseEntry.component as ComponentType<CaseViewProps>;
 const TraceViewer = traceEntry.component as ComponentType<TraceViewerProps>;
 const ReplayPlayer = replayEntry.component as ComponentType<ReplayPlayerProps>;
 const AuditExplorer = explorerEntry.component as ComponentType<AuditExplorerProps>;
@@ -44,6 +48,22 @@ export function RunListView({ refreshIntervalMs }: { refreshIntervalMs: number }
     return <Pending />;
   }
   return <RunList model={query.data} runHref={(taskId) => `/power/run/${taskId}`} />;
+}
+
+/** M4: the case view — runs grouped by the case they attach to, from the log. */
+export function CaseViewCardView({ refreshIntervalMs }: { refreshIntervalMs: number }): React.ReactElement {
+  const query = useQuery({
+    queryKey: ["cases"],
+    queryFn: () => fetchJson<CaseViewResponse>("/api/cases"),
+    refetchInterval: refreshIntervalMs,
+  });
+  if (query.isError) {
+    return <ErrorNote message={query.error.message} />;
+  }
+  if (query.data === undefined) {
+    return <Pending />;
+  }
+  return <CaseViewCard model={query.data} runHref={(taskId) => `/power/run/${taskId}`} />;
 }
 
 export function RunDetailView({ taskId }: { taskId: string }): React.ReactElement {

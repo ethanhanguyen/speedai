@@ -284,7 +284,6 @@ describe("info asks (M3.5 askHuman) — the same queue, one delivery path", () =
   function infoRequest(overrides?: Partial<ApprovalRequest>): ApprovalRequest {
     return request({
       tool: "ask:missing-info",
-      riskLevel: undefined,
       kind: "info",
       question: "What is the invoice number?",
       summary: "What is the invoice number?",

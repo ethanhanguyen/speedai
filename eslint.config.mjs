@@ -6,7 +6,7 @@ import globals from "globals";
 import importPlugin from "eslint-plugin-import";
 import tseslint from "typescript-eslint";
 
-const domainDirs = ["packages/audit/**", "packages/approval/**", "packages/quality/**", "packages/routing/**", "packages/runtime/**", "packages/console-kit/**"];
+const domainDirs = ["packages/audit/**", "packages/approval/**", "packages/quality/**", "packages/routing/**", "packages/runtime/**", "packages/console-kit/**", "packages/artifacts/**", "packages/connect/**", "packages/memory/**"];
 
 export default tseslint.config(
   {
