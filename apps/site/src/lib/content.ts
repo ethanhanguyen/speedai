@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export const DOCS_MIRROR = [
+const DOCS_MIRROR = [
   "vision.md",
   "architecture.md",
   "modules.md",
@@ -17,8 +17,7 @@ export const DOCS_MIRROR = [
 ] as const;
 
 const REPO_URL = "https://github.com/ethanhanguyen/speedai";
-
-export function repoRoot(start: string = process.cwd()): string {
+function repoRoot(start: string = process.cwd()): string {
   let dir = path.resolve(start);
   for (;;) {
     if (fs.existsSync(path.join(dir, "pnpm-workspace.yaml"))) return dir;
@@ -36,7 +35,7 @@ function docTitle(markdown: string, slug: string): string {
 
 export type MirroredDoc = { slug: string; title: string };
 
-export function listMirroredDocs(): MirroredDoc[] {
+function listMirroredDocs(): MirroredDoc[] {
   const docsDir = path.join(repoRoot(), "docs");
   return DOCS_MIRROR.flatMap((file) => {
     const slug = file.replace(/\.md$/, "");
@@ -61,7 +60,7 @@ export function docSourceUrl(slug: string): string {
   return `${REPO_URL}/blob/main/docs/${slug}.md`;
 }
 
-export type ChangesetEntry = { file: string; kind: string; packages: string[]; summary: string };
+type ChangesetEntry = { file: string; kind: string; packages: string[]; summary: string };
 
 /**
  * The changelog is the repo's `.changeset` directory, rendered — the same
@@ -93,4 +92,3 @@ export function listChangesets(): ChangesetEntry[] {
     });
 }
 
-export { REPO_URL };
