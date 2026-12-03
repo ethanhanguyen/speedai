@@ -356,3 +356,50 @@ export function buildReplay(events: readonly AuditEventRecord[]): ReplayModel {
     steps: trace.entries.map((entry, index) => ({ index, entry })),
   };
 }
+
+// ---------------------------------------------------------------- spend card (simple, M3) --
+
+export interface SpendByDay {
+  /** UTC calendar day (YYYY-MM-DD) the model calls occurred on. */
+  day: string;
+  usd: number;
+}
+
+export interface SpendByModel {
+  model: string;
+  calls: number;
+  usd: number;
+}
+
+export interface SpendCardModel {
+  /** Total USD spend across the scanned window. */
+  totalUsd: number;
+  /** USD per UTC day, oldest first — the trendline the owner sees. */
+  byDay: SpendByDay[];
+  /** USD and call count per model — the routing story in one row per model. */
+  byModel: SpendByModel[];
+}
+
+/** Build the spend card: model.call rollups straight from the log (no parallel state). */
+export function buildSpendCard(events: readonly AuditEventRecord[]): SpendCardModel {
+  const byDay = new Map<string, number>();
+  const byModel = new Map<string, { calls: number; usd: number }>();
+  let totalUsd = 0;
+  for (const event of asTyped(events)) {
+    if (event.type !== "model.call") {
+      continue;
+    }
+    totalUsd += event.payload.usdCost;
+    const day = event.occurredAt.slice(0, 10);
+    byDay.set(day, (byDay.get(day) ?? 0) + event.payload.usdCost);
+    const model = byModel.get(event.payload.model) ?? { calls: 0, usd: 0 };
+    model.calls += 1;
+    model.usd += event.payload.usdCost;
+    byModel.set(event.payload.model, model);
+  }
+  return {
+    totalUsd,
+    byDay: [...byDay.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, usd]) => ({ day, usd })),
+    byModel: [...byModel.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([model, stats]) => ({ model, ...stats })),
+  };
+}

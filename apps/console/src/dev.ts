@@ -53,7 +53,7 @@ async function main(): Promise<void> {
     sql: db.appSql,
     migrationSql: db.adminSql,
     adapter: new MockEmailAdapter(seedInbox()),
-    model: new MockLanguageModelV4({ modelId: "mock-model", doGenerate: mockClassifierModel() }),
+    models: { "mock-model": new MockLanguageModelV4({ modelId: "mock-model", doGenerate: mockClassifierModel() }) },
   });
   await app.start();
 

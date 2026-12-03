@@ -11,6 +11,7 @@ import {
   buildQualityCard,
   buildReplay,
   buildRunList,
+  buildSpendCard,
   buildTrace,
   type AuditPageResponse,
   type DecisionBody,
@@ -61,6 +62,7 @@ export async function simpleViews(ctx: ConsoleContext): Promise<SimpleResponse> 
     queue: buildQueueCard(events),
     approvals: buildApprovalsCard(events),
     quality: buildQualityCard(events),
+    spend: buildSpendCard(events),
     digest: buildDigestView(events),
   };
   log.info(

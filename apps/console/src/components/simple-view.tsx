@@ -3,19 +3,21 @@
 // (one projection pass over the log), polled at the configured refresh interval.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ComponentType } from "react";
-import { PROJECTIONS, type ApprovalsCardProps, type DecisionBody, type DecisionResponse, type DigestViewProps, type QualityCardProps, type QueueCardProps, type SimpleResponse } from "@speedai/console-kit";
+import { PROJECTIONS, type ApprovalsCardProps, type DecisionBody, type DecisionResponse, type DigestViewProps, type QualityCardProps, type QueueCardProps, type SimpleResponse, type SpendCardProps } from "@speedai/console-kit";
 import { fetchJson, postJson } from "../lib/client";
 
 const queueEntry = PROJECTIONS.find((projection) => projection.id === "queue-card");
 const approvalsEntry = PROJECTIONS.find((projection) => projection.id === "approvals-card");
 const qualityEntry = PROJECTIONS.find((projection) => projection.id === "quality-card");
+const spendEntry = PROJECTIONS.find((projection) => projection.id === "spend-card");
 const digestEntry = PROJECTIONS.find((projection) => projection.id === "digest-view");
-if (queueEntry === undefined || approvalsEntry === undefined || qualityEntry === undefined || digestEntry === undefined) {
+if (queueEntry === undefined || approvalsEntry === undefined || qualityEntry === undefined || spendEntry === undefined || digestEntry === undefined) {
   throw new Error("simple-mode projections missing from the manifest — the surface check should have failed first");
 }
 const QueueCard = queueEntry.component as ComponentType<QueueCardProps>;
 const ApprovalsCard = approvalsEntry.component as ComponentType<ApprovalsCardProps>;
 const QualityCard = qualityEntry.component as ComponentType<QualityCardProps>;
+const SpendCard = spendEntry.component as ComponentType<SpendCardProps>;
 const DigestView = digestEntry.component as ComponentType<DigestViewProps>;
 
 export function SimpleView({ refreshIntervalMs, actor }: { refreshIntervalMs: number; actor: string }): React.ReactElement {
@@ -56,6 +58,7 @@ export function SimpleView({ refreshIntervalMs, actor }: { refreshIntervalMs: nu
         }}
       />
       <QualityCard model={model.quality} />
+      <SpendCard model={model.spend} />
       <DigestView model={model.digest} />
     </div>
   );

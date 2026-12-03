@@ -6,7 +6,7 @@ import { z } from "zod";
 import { EVENT_REGISTRY, type AuditEventType } from "@speedai/audit/registry";
 import type { EventPage } from "@speedai/audit";
 import type { ApprovalDecisionRecord, SubmitDecisionResult } from "@speedai/approval";
-import type { ApprovalsCardModel, DigestViewModel, QualityCardModel, QueueCardModel, ReplayModel, RunListModel, TraceModel } from "./projections.ts";
+import type { ApprovalsCardModel, DigestViewModel, QualityCardModel, QueueCardModel, ReplayModel, RunListModel, SpendCardModel, TraceModel } from "./projections.ts";
 
 const AUDIT_EVENT_TYPES = Object.keys(EVENT_REGISTRY) as [AuditEventType, ...AuditEventType[]];
 
@@ -33,6 +33,7 @@ export type QueueResponse = QueueCardModel;
 export type ApprovalsResponse = ApprovalsCardModel;
 export type QualityResponse = QualityCardModel;
 export type DigestResponse = DigestViewModel;
+export type SpendResponse = SpendCardModel;
 export type RunListResponse = RunListModel;
 export type TraceResponse = TraceModel;
 
@@ -44,6 +45,7 @@ export interface SimpleResponse {
   queue: QueueCardModel;
   approvals: ApprovalsCardModel;
   quality: QualityCardModel;
+  spend: SpendCardModel;
   digest: DigestViewModel;
 }
 

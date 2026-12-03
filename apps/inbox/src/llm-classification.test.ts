@@ -63,7 +63,7 @@ describe("triage with the LLM classifier enabled (mock model)", () => {
       sql: db.appSql,
       migrationSql: db.adminSql,
       adapter,
-      model,
+      models: { "mock-model": model },
     });
     await app.start();
 

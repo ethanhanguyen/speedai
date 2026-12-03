@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { AuditEventInput, AuditEventRecord, AuditEventType } from "@speedai/audit";
 import { parseEventRecord } from "@speedai/audit";
-import { buildApprovalsCard, buildDigestView, buildQueueCard, buildQualityCard, buildReplay, buildRunList, buildTrace, describeEvent, statusLabel } from "./projections.ts";
+import { buildApprovalsCard, buildDigestView, buildQueueCard, buildQualityCard, buildReplay, buildRunList, buildSpendCard, buildTrace, describeEvent, statusLabel } from "./projections.ts";
 
 let seqCounter = 0;
 
@@ -131,5 +131,27 @@ describe("run list projection", () => {
       record({ type: "task.state", workspaceId: "w", taskId: "t1", payload: { from: "queued", to: "escalated", reason: "retries exhausted" } }),
     ]);
     expect(model.runs[0]).toMatchObject({ taskId: "t1", trigger: "emailInbound", status: "escalated", escalations: 0 });
+  });
+});
+
+describe("spend card projection (M3)", () => {
+  it("rolls model.call spend up by day and by model, straight from the log", () => {
+    const model = buildSpendCard([
+      record({ type: "model.call", workspaceId: "w", taskId: "t1", payload: { model: "mock-model", promptTokens: 10, completionTokens: 5, usdCost: 0.001, policy: "default" } }),
+      record({ type: "model.call", workspaceId: "w", taskId: "t2", payload: { model: "mock-strong", promptTokens: 10, completionTokens: 5, usdCost: 0.02, policy: "quality-max" } }),
+      record({ type: "model.call", workspaceId: "w", taskId: "t3", payload: { model: "mock-strong", promptTokens: 10, completionTokens: 5, usdCost: 0.03, policy: "quality-max" } }),
+    ]);
+    expect(model.totalUsd).toBeCloseTo(0.051);
+    expect(model.byModel).toEqual([
+      { model: "mock-model", calls: 1, usd: 0.001 },
+      { model: "mock-strong", calls: 2, usd: 0.05 },
+    ]);
+  });
+
+  it("shows its empty state when no model call exists", () => {
+    const model = buildSpendCard([record({ type: "task.intake", workspaceId: "w", taskId: "t1", payload: { trigger: "manual", title: "t" } })]);
+    expect(model.totalUsd).toBe(0);
+    expect(model.byModel).toEqual([]);
+    expect(model.byDay).toEqual([]);
   });
 });

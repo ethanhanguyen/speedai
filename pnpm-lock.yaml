@@ -126,6 +126,9 @@ importers:
       '@speedai/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@speedai/quality':
+        specifier: workspace:*
+        version: link:../../packages/quality
       '@speedai/routing':
         specifier: workspace:*
         version: link:../../packages/routing

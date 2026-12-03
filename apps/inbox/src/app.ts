@@ -3,6 +3,7 @@
 // deployable unit. Every knob comes from the loaded settings — nothing is
 // hardcoded at this layer.
 import {
+  alertNotifierFromDelivery,
   createApprovalGateway,
   createConsoleInboxChannel,
   createDelivery,
@@ -20,7 +21,8 @@ import {
 import type { ApprovalChannel, ConfigChange, Settings } from "@speedai/config";
 import { createLogger } from "@speedai/config";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
-import { assertPricedModels } from "@speedai/routing";
+import { approvalObtainedGrader, runDriftPass, runSamplingPass, stepsPresentGrader } from "@speedai/quality";
+import { assertPricedModels, createBudgetMonitor } from "@speedai/routing";
 import { createRuntime, type Runtime, type TaskRunner } from "@speedai/runtime";
 import type { Sql } from "postgres";
 import { loadInboxConfig, type InboxConfig } from "./config.ts";
@@ -37,10 +39,10 @@ export interface InboxAppOptions {
   migrationSql?: Sql;
   adapter: EmailAdapter;
   /**
-   * Language model for the LLM classification path (mock in CI, provider in dev),
-   * registered under the model id the routing policies select.
+   * Language model instances by id (M3): routing resolves WHICH id a run uses;
+   * a resolved id with no instance fails loudly. Mock in CI, providers in dev.
    */
-  model?: LanguageModelV4;
+  models?: Record<string, LanguageModelV4>;
   /**
    * Budget gate (M3): hard-capped workspaces have new runs held. Wired from
    * packages/routing's budget monitor by the deployer.
@@ -65,6 +67,8 @@ export interface InboxApp {
   triggerDigest(): Promise<string>;
   /** Process pending approval-reply emails once; returns applied decisions. */
   processApprovalReplies(): Promise<number>;
+  /** One on-demand quality pass: live sampling + drift evaluation + budget evaluation. */
+  runQualityPass(): Promise<void>;
 }
 
 /** One channel implementation per enabled channel — a missing one fails loudly. */
@@ -107,17 +111,37 @@ export function createInboxApp(options: InboxAppOptions): InboxApp {
   const hostLog = createLogger(options.settings, { workspaceId });
 
   // Routing (M3): every policy-referenced model must be priced (fail at startup,
-  // not mid-run). The app's model instance registers under its OWN model id —
+  // not mid-run). The app's model instances register under their OWN model ids —
   // the model.call events must name the model that actually ran. A routing
   // policy resolving an id with no instance fails loudly in the facade.
   assertPricedModels(options.settings);
-  const models: Record<string, LanguageModelV4> = {};
-  if (options.model !== undefined) {
-    models[options.model.modelId] = options.model;
-  }
 
   const triage = createTriageWorkflow({ adapter: options.adapter, settings: options.settings, config, transport });
   const digest = createDigestWorkflow({ settings: options.settings, sql: options.sql, config, delivery });
+
+  // Quality (M3): the live sampler scores process + protection on a config-driven
+  // sample of completed runs; the drift monitor watches accuracy/cost trendlines;
+  // alerts reach the owner through the SAME delivery path as approvals. Budgets
+  // (routing) hold new runs for hard-capped workspaces via the runtime gate.
+  const alertNotifier = alertNotifierFromDelivery(delivery);
+  const samplingDeps = {
+    settings: options.settings,
+    sql: options.sql,
+    log: hostLog,
+    workspaceId,
+    workflows: [
+      {
+        name: triage.name,
+        sampling: config.sampling,
+        graders: [
+          stepsPresentGrader({ name: "triage-trajectory", steps: ["load-email", "classify"] }),
+          approvalObtainedGrader({ name: "reply-approval", tool: "send-reply" }),
+        ],
+      },
+    ],
+  };
+  const driftDeps = { settings: options.settings, sql: options.sql, log: hostLog, workspaceId, notify: alertNotifier.notify };
+  const budgets = createBudgetMonitor({ settings: options.settings, sql: options.sql, log: hostLog, workspaceIds: [workspaceId], notify: alertNotifier.notify });
 
   const runner: TaskRunner = createInboxRunner({
     settings: options.settings,
@@ -134,13 +158,14 @@ export function createInboxApp(options: InboxAppOptions): InboxApp {
     gate: gateway,
     notifier: ownerNotifierFromDelivery(delivery),
     ...(options.migrationSql !== undefined ? { migrationSql: options.migrationSql } : {}),
-    ...(options.model !== undefined ? { models: { [options.model.modelId]: options.model } } : {}),
-    ...(options.budgetGate !== undefined ? { budgetGate: options.budgetGate } : {}),
+    ...(options.models !== undefined ? { models: options.models } : {}),
+    ...(options.budgetGate !== undefined ? { budgetGate: options.budgetGate } : { budgetGate: budgets }),
     ...(options.changes !== undefined ? { configChanges: options.changes } : {}),
   });
 
   const repliedTo = new Set<string>();
   let replyPoller: ReturnType<typeof setInterval> | null = null;
+  let qualityPoller: ReturnType<typeof setInterval> | null = null;
 
   const processApprovalReplies = async (): Promise<number> => {
     const replyFolder = options.settings.approval.email?.replyFolder;
@@ -178,13 +203,23 @@ export function createInboxApp(options: InboxAppOptions): InboxApp {
           hostLog.error({ err }, "approval reply poll failed — retrying next interval");
         });
       }, options.settings.approval.pollIntervalMs);
+      // Quality cadence (sampling + drift) and budget cadence come from config —
+      // every tick logs; a failed tick logs and retries next interval (no silence).
+      qualityPoller = setInterval(() => {
+        void app.runQualityPass().catch((err: unknown) => {
+          hostLog.error({ err }, "quality pass failed — retrying next interval");
+        });
+      }, Math.min(options.settings.quality.pollIntervalMs, options.settings.routing.pollIntervalMs));
       hostLog.info({ workspaceId }, "inbox app started");
     },
     async stop() {
-      if (replyPoller !== null) {
-        clearInterval(replyPoller);
-        replyPoller = null;
+      for (const poller of [replyPoller, qualityPoller]) {
+        if (poller !== null) {
+          clearInterval(poller);
+        }
       }
+      replyPoller = null;
+      qualityPoller = null;
       await runtime.stop();
       hostLog.info({ workspaceId }, "inbox app stopped");
     },
@@ -215,6 +250,11 @@ export function createInboxApp(options: InboxAppOptions): InboxApp {
       return taskId;
     },
     processApprovalReplies,
+    async runQualityPass() {
+      await runSamplingPass(samplingDeps);
+      await runDriftPass(driftDeps);
+      await budgets.evaluate();
+    },
   };
   return app;
 }

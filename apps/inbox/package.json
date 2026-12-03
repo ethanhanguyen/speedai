@@ -9,11 +9,13 @@
   },
   "scripts": {
     "dev": "tsx src/dev.ts",
+    "harness": "tsx src/harness.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@ai-sdk/provider": "4.0.40",
     "@speedai/approval": "workspace:*",
+    "@speedai/quality": "workspace:*",
     "@speedai/audit": "workspace:*",
     "@speedai/config": "workspace:*",
     "@speedai/routing": "workspace:*",

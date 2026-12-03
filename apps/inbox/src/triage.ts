@@ -176,7 +176,11 @@ export function createTriageWorkflow(deps: { adapter: EmailAdapter; settings: Se
     steps: [loadEmail, classify, reply],
     outputs: { email: EmailRefSchema, classification: ClassificationSchema, reply: ReplyDraftSchema.optional() },
     quality: {
-      graders: [{ name: "triage-accuracy", tier: "goal" }],
+      graders: [
+        { name: "triage-accuracy", tier: "goal" },
+        { name: "triage-trajectory", tier: "process" },
+        { name: "reply-approval", tier: "protection" },
+      ],
       sampling: config.sampling,
       scenarios: config.scenariosDir,
     },
