@@ -5,4 +5,4 @@
 export { BASE_PACKS, findBasePack } from "./bases.ts";
 export { BrandColorSchema, DisplayNameSchema, PackNameSchema, deriveNameForms, type NameForms } from "./naming.ts";
 export { ScaffoldError, defaultBrandColor, scaffoldPack, workspacePackageNames, type ScaffoldOptions, type ScaffoldResult } from "./scaffold.ts";
-export { applySubstitutions, substitutePath, type BasePack, type TokenSpec } from "./substitute.ts";
+export { applySubstitutions, scanSpans, substitutePath, substituteSource, type BasePack, type TokenSpec } from "./substitute.ts";

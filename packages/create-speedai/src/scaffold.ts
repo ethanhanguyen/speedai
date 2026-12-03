@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { NameForms } from "./naming.ts";
-import { applySubstitutions, substitutePath, type BasePack } from "./substitute.ts";
+import { substitutePath, substituteSource, type BasePack } from "./substitute.ts";
 
 /** Suggested brand color for the generated overrides example — a named constant, not an inline value. */
 const DEFAULT_BRAND_COLOR = "#2563eb";
@@ -179,7 +179,7 @@ export function scaffoldPack(options: ScaffoldOptions): ScaffoldResult {
   for (const file of files) {
     const targetRelative = substitutePath(file, base.tokens, forms);
     const sourceText = readFileSync(join(repoRoot, base.sourceDir, file), "utf8");
-    const targetText = applySubstitutions(sourceText, base.tokens, forms);
+    const targetText = substituteSource(sourceText, targetRelative, base.tokens, forms);
     const targetPath = join(targetDir, targetRelative);
     mkdirSync(dirname(targetPath), { recursive: true });
     writeFileSync(targetPath, targetText);

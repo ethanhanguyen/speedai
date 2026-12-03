@@ -43,20 +43,22 @@ function escapeRegExp(text: string): string {
  * ("contractsGraders" → "vendor-papersGraders" — a syntax error). In that
  * position the camelCase form is substituted instead ("vendorPapersGraders").
  */
-export function applySubstitutions(text: string, tokens: readonly TokenSpec[], forms: NameForms): string {
+export function applySubstitutions(text: string, tokens: readonly TokenSpec[], forms: NameForms, inStringOrComment = true): string {
   let result = text;
   const ordered = [...tokens].sort((a, b) => b.from.length - a.from.length);
   for (const token of ordered) {
     const pattern = token.wordEndOnly ? `${escapeRegExp(token.from)}(?![a-z])` : escapeRegExp(token.from);
     result = result.replace(new RegExp(pattern, "g"), (match: string, offset: number, whole: string) => {
       const next = whole.charAt(offset + match.length);
-      if (IDENTIFIER_NEXT_CHAR.test(next)) {
-        if (token.target === "kebab") {
-          return forms.camel;
-        }
-        if (token.target === "kebabSing") {
-          return forms.camelSing;
-        }
+      // A kebab-form target followed by an identifier character — or any kebab
+      // target in a code position — would inject a hyphen into an identifier;
+      // the camelCase form takes over.
+      const identifierNext = IDENTIFIER_NEXT_CHAR.test(next);
+      if (token.target === "kebab" && (!inStringOrComment || identifierNext)) {
+        return forms.camel;
+      }
+      if (token.target === "kebabSing" && (!inStringOrComment || identifierNext)) {
+        return forms.camelSing;
       }
       return forms[token.target];
     });
@@ -66,6 +68,129 @@ export function applySubstitutions(text: string, tokens: readonly TokenSpec[], f
 
 /** A character after which the match is inside an identifier, not a name/prose position. */
 const IDENTIFIER_NEXT_CHAR = /[A-Z0-9_$]/;
+
+type ScanState = "code" | "single" | "double" | "template" | "line-comment" | "block-comment";
+
+/**
+ * Split TypeScript source into (text, isStringOrComment) spans with a small
+ * character scanner — the state machine knows string literals (single,
+ * double, template, with escapes), line and block comments. The packs' sources
+ * use no regex literals or interpolated pack words, and a mis-scanned span
+ * fails loudly at generated-pack typecheck, not silently.
+ */
+export function scanSpans(text: string): { text: string; inStringOrComment: boolean }[] {
+  const spans: { text: string; inStringOrComment: boolean }[] = [];
+  let state: ScanState = "code";
+  let start = 0;
+  const pushSpan = (end: number): void => {
+    if (end > start) {
+      spans.push({ text: text.slice(start, end), inStringOrComment: state !== "code" });
+    }
+  };
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text.charAt(index);
+    switch (state) {
+      case "code": {
+        if (char === "/" && text.charAt(index + 1) === "/") {
+          pushSpan(index);
+          state = "line-comment";
+          start = index;
+        } else if (char === "/" && text.charAt(index + 1) === "*") {
+          pushSpan(index);
+          state = "block-comment";
+          start = index;
+        } else if (char === "'") {
+          pushSpan(index);
+          state = "single";
+          start = index;
+        } else if (char === '"') {
+          pushSpan(index);
+          state = "double";
+          start = index;
+        } else if (char === "`") {
+          pushSpan(index);
+          state = "template";
+          start = index;
+        }
+        break;
+      }
+      case "single":
+      case "double": {
+        if (char === "\\" && index + 1 < text.length) {
+          index += 1;
+        } else if (char === (state === "single" ? "'" : '"')) {
+          pushSpan(index + 1);
+          state = "code";
+          start = index + 1;
+        }
+        break;
+      }
+      case "template": {
+        if (char === "\\" && index + 1 < text.length) {
+          index += 1;
+        } else if (char === "`") {
+          pushSpan(index + 1);
+          state = "code";
+          start = index + 1;
+        }
+        break;
+      }
+      case "line-comment": {
+        if (char === "\n") {
+          pushSpan(index);
+          state = "code";
+          start = index;
+        }
+        break;
+      }
+      case "block-comment": {
+        if (char === "*" && text.charAt(index + 1) === "/") {
+          pushSpan(index + 2);
+          state = "code";
+          index += 1;
+          start = index + 1;
+        }
+        break;
+      }    }
+  }
+  pushSpan(text.length);
+  return spans;
+}
+
+/**
+ * Substitute one generated source file. In TypeScript sources, code positions
+ * take identifier-safe forms (a bare `const contract =` must become
+ * `const vendorPaper =`, never `vendor-paper`); string and comment positions
+ * take the declared forms (the config slice key `workflow["contracts"]`, the
+ * workflow names, the prose). Non-TS files (README, JSON) are all
+ * string/comment context; markdown fenced code blocks are code context.
+ */
+export function substituteSource(text: string, fileName: string, tokens: readonly TokenSpec[], forms: NameForms): string {
+  if (!fileName.endsWith(".ts")) {
+    if (fileName.endsWith(".md")) {
+      return substituteMarkdown(text, tokens, forms);
+    }
+    return applySubstitutions(text, tokens, forms);
+  }
+  return scanSpans(text)
+    .map((span) => applySubstitutions(span.text, tokens, forms, span.inStringOrComment))
+    .join("");
+}
+
+/** Markdown: fenced code blocks follow the code rules, everything else the prose rules. */
+function substituteMarkdown(text: string, tokens: readonly TokenSpec[], forms: NameForms): string {
+  const lines = text.split("\n");
+  let inFence = false;
+  return lines
+    .map((line) => {
+      if (line.trimStart().startsWith("```")) {
+        inFence = !inFence;
+        return applySubstitutions(line, tokens, forms, false);
+      }
+      return applySubstitutions(line, tokens, forms, !inFence);
+    })
+    .join("\n");
+}
 
 /** Substitute the pack word in a relative path (every segment renamed). */
 export function substitutePath(relativePath: string, tokens: readonly TokenSpec[], forms: NameForms): string {

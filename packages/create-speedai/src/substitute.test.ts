@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { findBasePack } from "./bases.ts";
 import { deriveNameForms } from "./naming.ts";
-import { applySubstitutions, substitutePath } from "./substitute.ts";
+import { applySubstitutions, substitutePath, substituteSource } from "./substitute.ts";
 
 const grants = deriveNameForms("grants");
 const ndas = deriveNameForms("ndas");
@@ -96,5 +96,32 @@ describe("contracts tokens → ndas", () => {
     expect(apply("CONTRACT_REF_SCHEMA")).toBe("VENDOR_PAPER_REF_SCHEMA");
     expect(apply('settings.workflow["contracts"]')).toBe('settings.workflow["vendor-papers"]');
     expect(apply('"contracts-review"')).toBe('"vendor-papers-review"');
+  });
+
+  it("regression: TypeScript sources keep bare identifiers valid — strings and comments take the declared forms", () => {
+    const vendorPapers = deriveNameForms("vendor-papers");
+    const substitute = (text: string): string => substituteSource(text, "src/testkit.ts", tokens, vendorPapers);
+    // The exact crash: `const contract = contractFrom(scenario)` is code — camelSing.
+    expect(substitute("const contract = contractFrom(scenario);")).toBe("const vendorPaper = vendorPaperFrom(scenario);");
+    // String context: the workflow name and the slice key take the declared kebab form.
+    expect(substitute('workflowName: workflow ?? "contracts-review",')).toBe('workflowName: workflow ?? "vendor-papers-review",');
+    // Comment context: prose takes the declared kebab form.
+    expect(substitute("// the contracts baseline grades on the fair subset")).toBe("// the vendor-papers baseline grades on the fair subset");
+    // Escaped quote inside a string does not break the scanner's state.
+    expect(substitute('log.info("the \\"contracts\\" folder"); const contract = 1;')).toBe(
+      'log.info("the \\"vendor-papers\\" folder"); const vendorPaper = 1;',
+    );
+    // Template literals are string context; code resumes after the closing backtick.
+    expect(substitute("`re: contracts-${id}`; const contractX = id;")).toBe("`re: vendor-papers-${id}`; const vendorPaperX = id;");
+    // Block comments are string context.
+    expect(substitute("/* contracts */ const contracts;")).toBe("/* vendor-papers */ const vendorPapers;");
+  });
+
+  it("markdown fenced code follows code rules, prose follows the declared forms", () => {
+    const vendorPapers = deriveNameForms("vendor-papers");
+    const substitute = (text: string): string => substituteSource(text, "README.md", tokens, vendorPapers);
+    expect(substitute("the contracts pack\n\n```ts\nconst contract = 1;\n```\n\nsee contracts\n")).toBe(
+      "the vendor-papers pack\n\n```ts\nconst vendorPaper = 1;\n```\n\nsee vendor-papers\n",
+    );
   });
 });
