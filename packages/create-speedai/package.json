@@ -1,0 +1,25 @@
+{
+  "name": "create-speedai",
+  "version": "0.0.0",
+  "license": "MIT",
+  "type": "module",
+  "description": "Scaffold a customized Speed AI workflow pack from a base pack (pnpm create speedai)",
+  "bin": {
+    "create-speedai": "./bin.mjs"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "tsx": "^4.20.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

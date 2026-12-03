@@ -17,6 +17,9 @@ importers:
       '@types/node':
         specifier: ^22.20.7
         version: 22.20.7
+      create-speedai:
+        specifier: workspace:*
+        version: link:packages/create-speedai
       eslint:
         specifier: ^9.39.2
         version: 9.39.5(jiti@2.7.0)
@@ -296,6 +299,25 @@ importers:
       '@types/react':
         specifier: ^19.2.0
         version: 19.3.3
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.7)(vite@8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/create-speedai:
+    dependencies:
+      tsx:
+        specifier: ^4.20.6
+        version: 4.23.15
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.7
+        version: 22.20.7
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
