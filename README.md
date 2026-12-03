@@ -78,14 +78,36 @@ client project starts from.
 
 ## Quickstart
 
+No Docker needed for the demo — the dev stack boots its own embedded Postgres
+and runs entirely locally at zero API cost ([deploy details](./docs/deploy.md)):
+
 ```bash
-docker compose up          # console + worker + database
-pnpm create speedai        # scaffold a new workflow from a pack
+git clone https://github.com/ethanhanguyen/speedai.git && cd speedai
+pnpm install
+pnpm dev:console             # embedded Postgres + inbox reference app + console
 ```
 
-> 🚧 **Speed AI is being built in public.** See the [roadmap](./docs/roadmap.md) for what exists
-> today and what ships next. Watch the repo or subscribe at
-> [speedaitech.com](https://speedaitech.com) for launch updates.
+When it's up, open the printed console URL (default `http://localhost:3100`)
+and you'll see the inbox reference app working against its seeded inbox: runs
+processing, approvals waiting (approve one by replying to the email it sent
+you), and the audit trail behind every card.
+
+For a production-shaped deployment (console + worker + Postgres + S3-compatible
+artifact storage as containers):
+
+```bash
+cp .env.example .env          # fill in the passwords/secrets
+docker compose up -d --build
+```
+
+```bash
+pnpm create speedai           # scaffold a customized workflow pack (~6 min, timed)
+```
+
+> **Built in public, MIT.** Every number we publish traces to a command in this
+> repo — see the [claim trace](./docs/launch/claims.md). Start with the
+> [authoring tutorial](./docs/pack-author-tutorial.md) (ship a customized pack
+> in under a day) or the [roadmap](./docs/roadmap.md) for what ships next.
 
 ## Documentation
 
@@ -96,6 +118,8 @@ pnpm create speedai        # scaffold a new workflow from a pack
 | [Modules](./docs/modules.md) | Specs: runtime, audit, approval, quality, routing, memory, connect, console-kit |
 | [Workflows](./docs/workflows.md) | Workflow packs and their quality harnesses |
 | [Roadmap](./docs/roadmap.md) | Milestones, cut-lines, current status |
+| [Launch](./docs/launch/launch-post.md) | The launch post — every claim traced to a command |
+| [Pack tutorial](./docs/pack-author-tutorial.md) | Ship a customized workflow pack in under a day (timed) |
 
 ## License
 
