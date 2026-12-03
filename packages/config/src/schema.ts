@@ -163,12 +163,61 @@ export const ApprovalSettingsSchema = z
     }
   });
 
+// ---------------------------------------------------------------- console (M2b) --
+
+// Leaf validators without defaults — reused by the full settings schema and the
+// override schema (explicit keys only), same pattern as the other sections.
+const ConsoleLeafFields = {
+  /** Workspace the console projects (single-tenant v0 deployment). */
+  workspaceId: z.string().min(1),
+  /** How often live cards re-poll the audit log (client refresh). */
+  refreshIntervalMs: z.number().int().min(1),
+  /** Page sizes for the queue card, run list, trace viewer, and audit explorer. */
+  queuePageSize: z.number().int().min(1),
+  runListPageSize: z.number().int().min(1),
+  tracePageSize: z.number().int().min(1),
+  explorerPageSize: z.number().int().min(1),
+  /** Hard cap on events scanned to build a projection; a truncated scan is logged, never silent. */
+  maxScanEvents: z.number().int().min(1),
+  /** Dev server port (deployment env carries DSNs/secrets only — ports are tuning). */
+  port: z.number().int().min(1).max(65_535),
+  /** Actor attributed to decisions made in the console (audited verbatim). */
+  actor: z.string().min(1),
+} as const;
+
+// Theme leaves live outside the section spread: they are nested under `theme`.
+const ConsoleThemeLeafFields = {
+  appName: z.string().min(1),
+  /** Primary accent as a hex color — drives the console CSS variable. */
+  primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+} as const;
+
+export const ConsoleSettingsSchema = z.strictObject({
+  ...ConsoleLeafFields,
+  workspaceId: ConsoleLeafFields.workspaceId.default("inbox"),
+  refreshIntervalMs: ConsoleLeafFields.refreshIntervalMs.default(5_000),
+  queuePageSize: ConsoleLeafFields.queuePageSize.default(50),
+  runListPageSize: ConsoleLeafFields.runListPageSize.default(50),
+  tracePageSize: ConsoleLeafFields.tracePageSize.default(200),
+  explorerPageSize: ConsoleLeafFields.explorerPageSize.default(100),
+  maxScanEvents: ConsoleLeafFields.maxScanEvents.default(5_000),
+  port: ConsoleLeafFields.port.default(3_100),
+  actor: ConsoleLeafFields.actor.default("owner"),
+  theme: z
+    .strictObject({
+      appName: ConsoleThemeLeafFields.appName.default("Console"),
+      primaryColor: ConsoleThemeLeafFields.primaryColor.default("#4f46e5"),
+    })
+    .prefault({}),
+});
+
 export const SettingsSchema = z.object({
   db: DbSettingsSchema,
   log: LogSettingsSchema,
   audit: AuditSettingsSchema,
   runtime: RuntimeSettingsSchema,
   approval: ApprovalSettingsSchema.prefault({}),
+  console: ConsoleSettingsSchema.prefault({}),
   workflow: WorkflowSettingsSchema.prefault({}),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -195,6 +244,21 @@ export const OverridesSchema = z.strictObject({
     enabledChannels: ApprovalLeafFields.enabledChannels.optional(),
     email: ApprovalLeafFields.email,
     humanlayer: ApprovalLeafFields.humanlayer,
+  }).optional(),
+  console: z.strictObject({
+    workspaceId: ConsoleLeafFields.workspaceId.optional(),
+    refreshIntervalMs: ConsoleLeafFields.refreshIntervalMs.optional(),
+    queuePageSize: ConsoleLeafFields.queuePageSize.optional(),
+    runListPageSize: ConsoleLeafFields.runListPageSize.optional(),
+    tracePageSize: ConsoleLeafFields.tracePageSize.optional(),
+    explorerPageSize: ConsoleLeafFields.explorerPageSize.optional(),
+    maxScanEvents: ConsoleLeafFields.maxScanEvents.optional(),
+    port: ConsoleLeafFields.port.optional(),
+    actor: ConsoleLeafFields.actor.optional(),
+    theme: z.strictObject({
+      appName: ConsoleThemeLeafFields.appName.optional(),
+      primaryColor: ConsoleThemeLeafFields.primaryColor.optional(),
+    }).optional(),
   }).optional(),
 });
 export type SettingsOverrides = z.infer<typeof OverridesSchema>;
@@ -230,6 +294,13 @@ export interface ConfigChange {
   path: string;
   layer: "workspace" | "workflow";
 }
+
+/**
+ * Multi-process deployments share the workspace override layer through this
+ * single env var (JSON-serialized SettingsOverrides). Config owns the read —
+ * no other package may touch process.env (invariant 3).
+ */
+export const WORKSPACE_OVERRIDES_ENV = "SPEEDAI_WORKSPACE_OVERRIDES";
 
 export interface LoadedSettings {
   settings: Settings;

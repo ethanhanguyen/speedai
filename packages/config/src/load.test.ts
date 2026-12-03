@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadSettings } from "./load.ts";
-import { OPTIONAL_SECRET_ENV, SECRET_ENV } from "./schema.ts";
+import { OPTIONAL_SECRET_ENV, SECRET_ENV, WORKSPACE_OVERRIDES_ENV } from "./schema.ts";
 
 const ENV = {
   [SECRET_ENV["db.url"]]: "postgres://localhost:5432/speedai_test",
@@ -112,6 +112,63 @@ describe("loadSettings precedence", () => {
         workspace: { routing: { policy: "cost-capped" } } as never,
       }),
     ).toThrow(/routing/);
+  });
+});
+
+describe("console settings (M2b)", () => {
+  it("falls back to white-label defaults: no product branding anywhere", () => {
+    const { settings } = loadSettings({ env: ENV });
+    expect(settings.console.workspaceId).toBe("inbox");
+    expect(settings.console.refreshIntervalMs).toBe(5000);
+    expect(settings.console.queuePageSize).toBe(50);
+    expect(settings.console.theme.appName).toBe("Console");
+    expect(settings.console.theme.primaryColor).toBe("#4f46e5");
+    expect(settings.console.actor).toBe("owner");
+  });
+
+  it("the workspace theme override flows through the precedence chain", () => {
+    const { settings, changes } = loadSettings({
+      env: ENV,
+      workspace: { console: { theme: { appName: "Acme Ops", primaryColor: "#0e7490" }, maxScanEvents: 100 } },
+    });
+    expect(settings.console.theme.appName).toBe("Acme Ops");
+    expect(settings.console.theme.primaryColor).toBe("#0e7490");
+    expect(settings.console.maxScanEvents).toBe(100);
+    expect(changes).toEqual([
+      { path: "console.maxScanEvents", layer: "workspace" },
+      { path: "console.theme.appName", layer: "workspace" },
+      { path: "console.theme.primaryColor", layer: "workspace" },
+    ]);
+  });
+
+  it("an invalid theme color fails validation with the path named", () => {
+    expect(() =>
+      loadSettings({ env: ENV, workspace: { console: { theme: { appName: "X", primaryColor: "blue" } } } }),
+    ).toThrow(/console\.theme\.primaryColor/);
+  });
+});
+
+describe("workspace overrides via env (multi-process deployments)", () => {
+  it("a JSON SPEEDAI_WORKSPACE_OVERRIDES value applies as the workspace layer", () => {
+    const { settings, changes } = loadSettings({
+      env: { ...ENV, [WORKSPACE_OVERRIDES_ENV]: JSON.stringify({ console: { refreshIntervalMs: 1000 } }) },
+    });
+    expect(settings.console.refreshIntervalMs).toBe(1000);
+    expect(changes).toEqual([{ path: "console.refreshIntervalMs", layer: "workspace" }]);
+  });
+
+  it("an explicit scope.workspace beats the env pass-through (explicit wins)", () => {
+    const { settings } = loadSettings({
+      env: { ...ENV, [WORKSPACE_OVERRIDES_ENV]: JSON.stringify({ console: { refreshIntervalMs: 1000 } }) },
+      workspace: { console: { refreshIntervalMs: 2000 } },
+    });
+    expect(settings.console.refreshIntervalMs).toBe(2000);
+  });
+
+  it("malformed JSON fails with an actionable error", () => {
+    expect(() => loadSettings({ env: { ...ENV, [WORKSPACE_OVERRIDES_ENV]: "{not json" } })).toThrow(
+      new RegExp(`${WORKSPACE_OVERRIDES_ENV} is set but is not valid JSON`),
+    );
   });
 });
 

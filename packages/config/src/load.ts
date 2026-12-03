@@ -1,7 +1,7 @@
 // loadSettings — the only sanctioned way to obtain settings.
 // Precedence: package defaults → env (secrets/DSNs only) → workspace → workflow.
 // Validation happens at load; errors name the offending path and the layer it came from.
-import { OverridesSchema, OPTIONAL_SECRET_ENV, SECRET_ENV, SettingsSchema, type ConfigChange, type LoadedSettings, type SettingsOverrides } from "./schema.ts";
+import { OverridesSchema, OPTIONAL_SECRET_ENV, SECRET_ENV, SettingsSchema, WORKSPACE_OVERRIDES_ENV, type ConfigChange, type LoadedSettings, type SettingsOverrides } from "./schema.ts";
 
 export interface LoadScope {
   /**
@@ -176,13 +176,61 @@ function mergeApproval(
   return merged;
 }
 
+/**
+ * The console section (M2b) is two levels deep in the same style as approval:
+ * top-level knobs plus the theme sub-object, merged shallowly (workflow wins
+ * over workspace) with every explicitly-set key recorded.
+ */
+function mergeConsole(
+  workspace: SettingsOverrides["console"] | undefined,
+  workflow: SettingsOverrides["console"] | undefined,
+  changes: ConfigChange[],
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = {};
+  for (const layerPatch of [workspace, workflow] as const) {
+    if (!layerPatch) {
+      continue;
+    }
+    const layer = layerPatch === workspace ? "workspace" : "workflow";
+    for (const [key, value] of Object.entries(layerPatch)) {
+      if (value === undefined) {
+        continue;
+      }
+      if (key === "theme") {
+        merged[key] = { ...(merged[key] as Record<string, unknown> | undefined), ...(value as Record<string, unknown>) };
+        for (const [subKey, subValue] of Object.entries(value as Record<string, unknown>)) {
+          if (subValue !== undefined) {
+            changes.push({ path: `console.theme.${subKey}`, layer });
+          }
+        }
+        continue;
+      }
+      merged[key] = value;
+      changes.push({ path: `console.${key}`, layer });
+    }
+  }
+  return merged;
+}
+
 export function loadSettings(scope: LoadScope = {}): LoadedSettings {
   const env = scope.env ?? process.env;
   const changes: ConfigChange[] = [];
 
-  rejectSecretsInOverrides(scope.workspace, "workspace");
+  // Multi-process deployments (console app + worker) share the workspace override
+  // layer through a single JSON env var — config owns the only process.env reads
+  // (invariant 3), so the pass-through lives here, validated like any other layer.
+  let rawWorkspace = scope.workspace;
+  if (rawWorkspace === undefined && typeof env[WORKSPACE_OVERRIDES_ENV] === "string" && env[WORKSPACE_OVERRIDES_ENV] !== "") {
+    try {
+      rawWorkspace = JSON.parse(env[WORKSPACE_OVERRIDES_ENV] ?? "") as SettingsOverrides;
+    } catch (err) {
+      throw new Error(`${WORKSPACE_OVERRIDES_ENV} is set but is not valid JSON — ${(err as Error).message}`);
+    }
+  }
+
+  rejectSecretsInOverrides(rawWorkspace, "workspace");
   rejectSecretsInOverrides(scope.workflow, "workflow");
-  const workspace: SettingsOverrides | undefined = scope.workspace ? parseOverrides(scope.workspace, "workspace") : undefined;
+  const workspace: SettingsOverrides | undefined = rawWorkspace === undefined ? undefined : parseOverrides(rawWorkspace, "workspace");
   const workflow: SettingsOverrides | undefined = scope.workflow ? parseOverrides(scope.workflow, "workflow") : undefined;
 
   // Merge override layers (workflow wins over workspace; zod defaults fill the rest),
@@ -207,6 +255,7 @@ export function loadSettings(scope: LoadScope = {}): LoadedSettings {
     runtime: mergeRuntime(workspace?.runtime, workflow?.runtime, changes),
     // exactOptionalPropertyTypes: the optional secret is set only when env carried it.
     approval: humanlayerApiKey === undefined ? approvalMerged : { ...approvalMerged, humanlayerApiKey },
+    console: mergeConsole(workspace?.console, workflow?.console, changes),
     workflow: mergeWorkflow(workspace?.workflow, workflow?.workflow, changes),  };
 
   const result = SettingsSchema.safeParse(candidate);
