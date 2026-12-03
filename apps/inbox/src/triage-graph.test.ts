@@ -3,12 +3,12 @@
 // answer — and the owner's typed answer becomes the reply body, gated by the
 // send-reply approval as any consequential action. Separate file: DBOS workflow
 // registration is process-global, one app per worker.
-import { readEvents } from "@speedai/audit";
-import { createRuntimeTestDb, testSettings, waitForTaskStatus, type RuntimeTestDb } from "@speedai/runtime/testing";
-import { join } from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readEvents } from "@speedai/audit";
+import { createRuntimeTestDb, testSettings, waitForTaskStatus, type RuntimeTestDb } from "@speedai/runtime/testing";
 import { createInboxApp, MockEmailAdapter } from "./index.ts";
 
 let db: RuntimeTestDb;
