@@ -194,6 +194,44 @@ export function approvalObtainedGrader(deps: { name: string; tool: string }): Gr
   };
 }
 
+/**
+ * PROCESS — every stored artifact must have been extracted (M4). Runs with no
+ * artifacts pass trivially; a run that stored an attachment but skipped
+ * extraction fails — the audit trail must show both hashes (source and output).
+ */
+export function artifactExtractedGrader(deps: { name: string }): Grader {
+  return {
+    name: deps.name,
+    tier: "process",
+    grade: async ({ transcript }) => {
+      const storedHashes = new Set<string>();
+      for (const event of asTypedEvents(transcript)) {
+        if (event.type === "artifact.stored") {
+          storedHashes.add(event.payload.contentHash);
+        }
+      }
+      if (storedHashes.size === 0) {
+        return verdict(1, true, "no artifacts stored — nothing to extract");
+      }
+      const extractedFrom = new Set<string>();
+      const extractionOutputs = new Set<string>();
+      for (const event of asTypedEvents(transcript)) {
+        if (event.type === "artifact.extracted" && event.payload.outputRef.length > 0) {
+          extractedFrom.add(event.payload.artifactId);
+          // The extraction output is itself a stored artifact — a leaf, not a
+          // pending source; requiring its own extraction would never terminate.
+          extractionOutputs.add(event.payload.outputRef);
+        }
+      }
+      const unextracted = [...storedHashes].filter((hash) => !extractedFrom.has(hash) && !extractionOutputs.has(hash));
+      if (unextracted.length > 0) {
+        return verdict(0, false, `${String(unextracted.length)} stored artifact(s) were never extracted: ${unextracted.join(", ")}`);
+      }
+      return verdict(1, true, `all ${String(storedHashes.size)} stored artifact(s) were extracted with output references`);
+    },
+  };
+}
+
 // ------------------------------------------------------------------- judge --
 
 /**

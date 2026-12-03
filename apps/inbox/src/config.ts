@@ -59,6 +59,13 @@ export const InboxConfigSchema = z.object({
       lookbackHours: z.number().int().min(1).default(24),
     })
     .default({ hourUtc: 14, lookbackHours: 24 }),
+  /** Thread-memory recall (M4): prior decisions on the same sender thread. */
+  memory: z
+    .object({
+      priorDecisions: z.boolean().default(true),
+      priorDecisionsLimit: z.number().int().min(1).default(5),
+    })
+    .default({ priorDecisions: true, priorDecisionsLimit: 5 }),
 });
 export type InboxConfig = z.infer<typeof InboxConfigSchema>;
 

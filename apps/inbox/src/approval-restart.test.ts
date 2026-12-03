@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readEvents } from "@speedai/audit";
 import { migrateApproval } from "@speedai/approval";
 import { createRuntimeTestDb, waitForTaskStatus, type RuntimeTestDb } from "@speedai/runtime/testing";
+import { migrateMemory } from "@speedai/memory";
 
 let db: RuntimeTestDb;
 let mailDir: string;
@@ -86,6 +87,7 @@ beforeAll(async () => {
   // Deploy-time migrations run out-of-band (the worker process connects with the
   // restricted app role only) — same split as production.
   await migrateApproval(db.adminSql);
+  await migrateMemory(db.adminSql);
   mailDir = await mkdtemp(join(tmpdir(), "inbox-approvals-"));
 }, 120_000);
 

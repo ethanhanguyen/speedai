@@ -21,7 +21,19 @@ import {
 import type { ApprovalChannel, ConfigChange, Settings } from "@speedai/config";
 import { createLogger } from "@speedai/config";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
-import { approvalObtainedGrader, runDriftPass, runSamplingPass, stepsPresentGrader } from "@speedai/quality";
+import {
+  createArtifactStore,
+  createAsrExtractor,
+  createLocalDriver,
+  createS3Client,
+  createS3Driver,
+  createTextExtractors,
+  createVlmExtractor,
+  type ArtifactDriver,
+  type Extractors,
+} from "@speedai/artifacts";
+import { createMemoryStore, migrateMemory } from "@speedai/memory";
+import { approvalObtainedGrader, artifactExtractedGrader, runDriftPass, runSamplingPass, stepsPresentGrader } from "@speedai/quality";
 import { assertPricedModels, createBudgetMonitor } from "@speedai/routing";
 import { createRuntime, type Runtime, type TaskRunner } from "@speedai/runtime";
 import type { Sql } from "postgres";
@@ -62,7 +74,9 @@ export interface InboxApp {
   start(): Promise<void>;
   stop(): Promise<void>;
   /** Submit every message currently in the configured folder as a triage task. */
-  ingestInbox(): Promise<string[]>;
+  ingestInbox(options?: { caseId?: string }): Promise<string[]>;
+  /** Create a long-lived engagement (the case entity) — its id goes into ingestInbox. */
+  createCase(title: string): Promise<string>;
   /** Submit one digest run (the schedule trigger owns this in production). */
   triggerDigest(): Promise<string>;
   /** Process pending approval-reply emails once; returns applied decisions. */
@@ -101,6 +115,61 @@ function buildChannels(deps: { settings: Settings; sql: Sql; transport: MailTran
   return channels;
 }
 
+/** Build the artifact driver the configured settings select — one of each, no fallbacks. */
+function createConfiguredArtifactDriver(settings: Settings): ArtifactDriver {
+  const artifacts = settings.artifacts;
+  switch (artifacts.driver) {
+    case "local": {
+      const local = artifacts.local;
+      if (local === undefined) {
+        throw new Error("inbox: settings.artifacts.driver is local but settings.artifacts.local.rootDir is missing — fix the config");
+      }
+      return createLocalDriver({ rootDir: local.rootDir });
+    }
+    case "s3": {
+      const s3 = artifacts.s3;
+      if (s3 === undefined || artifacts.s3AccessKeyId === undefined || artifacts.s3SecretAccessKey === undefined) {
+        throw new Error("inbox: settings.artifacts.driver is s3 but settings.artifacts.s3 / its env-carried keys are missing — fix the config");
+      }
+      return createS3Driver({
+        client: createS3Client({
+          region: s3.region,
+          ...(s3.endpoint !== undefined ? { endpoint: s3.endpoint } : {}),
+          forcePathStyle: s3.forcePathStyle,
+          accessKeyId: artifacts.s3AccessKeyId,
+          secretAccessKey: artifacts.s3SecretAccessKey,
+        }),
+        bucket: s3.bucket,
+        keyPrefix: s3.keyPrefix,
+      });
+    }
+  }
+}
+
+/** Build the extraction pipeline from settings; the VLM model must be priced AND instanced. */
+function createConfiguredExtractors(deps: { settings: Settings; sql: Sql; log: ReturnType<typeof createLogger>; models: Record<string, LanguageModelV4> }): Extractors {
+  const vlmModelId = deps.settings.artifacts.extraction.vlm.modelId;
+  if (deps.settings.runtime.pricing.models[vlmModelId] === undefined) {
+    throw new Error(`inbox: settings.artifacts.extraction.vlm.modelId "${vlmModelId}" has no entry in runtime.pricing.models — add a priced version before running image extraction (invariant 3)`);
+  }
+  const vlmModel = deps.models[vlmModelId];
+  const image = vlmModel === undefined
+    ? {
+        name: "vlm" as const,
+        extract: async () => {
+          throw new Error(
+            `inbox: extraction.vlm.modelId "${vlmModelId}" has no model instance — pass InboxAppOptions.models["${vlmModelId}"] (fail loud, never silently skip extraction)`,
+          );
+        },
+      }
+    : createVlmExtractor({ settings: deps.settings, model: vlmModel, sql: deps.sql, batchSize: deps.settings.audit.insertBatchSize, log: deps.log });
+  return {
+    ...createTextExtractors(),
+    image,
+    audio: createAsrExtractor({ settings: deps.settings, apiKey: deps.settings.artifacts.deepgramApiKey }),
+  };
+}
+
 export function createInboxApp(options: InboxAppOptions): InboxApp {
   const config = loadInboxConfig(options.settings);
   const { workspaceId, folder, runHistoryDir } = config;
@@ -116,7 +185,29 @@ export function createInboxApp(options: InboxAppOptions): InboxApp {
   // policy resolving an id with no instance fails loudly in the facade.
   assertPricedModels(options.settings);
 
-  const triage = createTriageWorkflow({ adapter: options.adapter, settings: options.settings, config, transport });
+  const triage = createTriageWorkflow({
+    adapter: options.adapter,
+    settings: options.settings,
+    config,
+    transport,
+    // M4 wiring: artifact store (driver from config), extraction pipeline,
+    // engagement memory — every consumer of these seams binds HERE, once.
+    sql: options.sql,
+    store: createArtifactStore({
+      sql: options.sql,
+      driver: createConfiguredArtifactDriver(options.settings),
+      batchSize: options.settings.audit.insertBatchSize,
+      maxUploadBytes: options.settings.artifacts.maxUploadBytes,
+      log: hostLog,
+    }),
+    extractors: createConfiguredExtractors({
+      settings: options.settings,
+      sql: options.sql,
+      log: hostLog,
+      models: options.models ?? {},
+    }),
+    memory: createMemoryStore({ sql: options.sql, log: hostLog }),
+  });
   const digest = createDigestWorkflow({ settings: options.settings, sql: options.sql, config, delivery });
 
   // Quality (M3): the live sampler scores process + protection on a config-driven
@@ -136,6 +227,7 @@ export function createInboxApp(options: InboxAppOptions): InboxApp {
         graders: [
           stepsPresentGrader({ name: "triage-trajectory", steps: ["load-email", "classify"] }),
           approvalObtainedGrader({ name: "reply-approval", tool: "send-reply" }),
+          artifactExtractedGrader({ name: "artifact-extraction" }),
         ],
       },
     ],
@@ -193,6 +285,7 @@ export function createInboxApp(options: InboxAppOptions): InboxApp {
     async start() {
       if (options.migrationSql !== undefined) {
         await migrateApproval(options.migrationSql);
+        await migrateMemory(options.migrationSql);
       }
       await runtime.start();
       // The email channel's receive path: approval replies are polled from the
@@ -223,22 +316,30 @@ export function createInboxApp(options: InboxAppOptions): InboxApp {
       await runtime.stop();
       hostLog.info({ workspaceId }, "inbox app stopped");
     },
-    async ingestInbox() {
+    async ingestInbox(ingestOptions?: { caseId?: string }) {
       const messages = await options.adapter.list(folder);
       if (messages.length === 0) {
         return [];
       }
+      const caseId = ingestOptions?.caseId;
       const taskIds: string[] = [];
       for (const message of messages) {
         const { taskId } = await runtime.intake.submit({
           workspaceId,
           trigger: "emailInbound",
           title: `email: ${message.subject}`,
-          payload: { workflow: "inbox-triage", emailId: message.id },
+          // caseId (M4): an optional case attachment rides the payload; intake
+          // copies it onto the task.intake event — the console case view projects
+          // the run list from the log alone.
+          payload: { workflow: "inbox-triage", emailId: message.id, ...(caseId !== undefined && caseId.length > 0 ? { caseId } : {}) },
         });
         taskIds.push(taskId);
       }
       return taskIds;
+    },
+    async createCase(title) {
+      const { caseId } = await createMemoryStore({ sql: options.sql, log: hostLog }).createCase({ workspaceId, title });
+      return caseId;
     },
     async triggerDigest() {
       const { taskId } = await runtime.intake.submit({

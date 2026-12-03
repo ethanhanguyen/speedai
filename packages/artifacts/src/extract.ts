@@ -113,21 +113,21 @@ function selectExtractor(extractors: Extractors, contentType: string): { name: E
 
 // ------------------------------------------------------------------ pdf/docx --
 
-export async function createTextExtractors(): Promise<{ pdf: Extractors["pdf"]; docx: Extractors["docx"] }> {
-  const unpdf = await import("unpdf");
-  const mammoth = await import("mammoth");
+export function createTextExtractors(): { pdf: Extractors["pdf"]; docx: Extractors["docx"] } {
   return {
     pdf: {
       name: "pdf-text",
       extract: async (bytes) => {
-        const pdf = await unpdf.getDocumentProxy(bytes);
-        const { text } = await unpdf.extractText(pdf, { mergePages: true });
+        const { extractText, getDocumentProxy } = await import("unpdf");
+        const pdf = await getDocumentProxy(bytes);
+        const { text } = await extractText(pdf, { mergePages: true });
         return Array.isArray(text) ? text.join("\n") : text;
       },
     },
     docx: {
       name: "docx-text",
       extract: async (bytes) => {
+        const mammoth = await import("mammoth");
         const result = await mammoth.extractRawText({ buffer: Buffer.from(bytes) });
         return result.value;
       },
@@ -180,7 +180,7 @@ export function createVlmExtractor(options: VlmExtractorOptions): Extractors["im
             role: "user",
             content: [
               { type: "text", text: vlm.prompt },
-              { type: "image", image: bytes, mediaType: context.contentType },
+              { type: "file", mediaType: context.contentType, data: bytes },
             ],
           },
         ],

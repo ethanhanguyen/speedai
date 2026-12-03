@@ -24,4 +24,9 @@ export class MockEmailAdapter implements EmailAdapter {
   add(message: EmailMessage): void {
     this.messages.set(message.id, message);
   }
+
+  /** Remove a message (test hygiene: consumed mail leaves the folder). */
+  remove(id: string): void {
+    this.messages.delete(id);
+  }
 }
