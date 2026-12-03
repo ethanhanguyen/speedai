@@ -57,6 +57,9 @@ async function submitTask(deps: IntakeDeps, input: TaskInput): Promise<IntakeRes
       // dispatch convention puts the workflow name in the payload; when present
       // it is copied onto the event so the log alone answers "which workflow".
       ...(typeof payload["workflow"] === "string" && payload["workflow"].length > 0 ? { workflow: payload["workflow"] } : {}),
+      // Case entity (M4): an optional caseId in the payload attaches this run to
+      // a long-lived engagement — a registry payload field, not a new event type.
+      ...(typeof payload["caseId"] === "string" && payload["caseId"].length > 0 ? { caseId: payload["caseId"] } : {}),
     },
   };
   await emitEvent(deps.sql, deps.knobs.audit.batchSize, deps.log, event);

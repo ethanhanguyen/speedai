@@ -22,6 +22,12 @@ const PayloadSchemas = {
     // attribute runs per workflow through this field. Optional because the field
     // was added after the registry existed; intake copies it from the task payload.
     workflow: z.string().min(1).nullish(),
+    // M4 case entity: a run may attach to a long-lived engagement (a case). The
+    // caseId is a payload FIELD on the existing event — no new event type.
+    // Producer: packages/runtime (intake copies payload.caseId).
+    // Consumers: packages/memory (engagement-scoped record keeping),
+    // apps/console#case-view (runs listed per case, projected from the log).
+    caseId: z.string().min(1).nullish(),
   }),
   "task.state": z.object({
     from: z.string().min(1),
@@ -186,7 +192,7 @@ export interface EventRegistration {
 export const EVENT_REGISTRY: Record<AuditEventType, EventRegistration> = {
   "task.intake": {
     producers: ["packages/runtime (intake, M1b)"],
-    consumers: ["apps/console#queue-card (M2b)", "apps/console#daily-digest (M2b)"],
+    consumers: ["apps/console#queue-card (M2b)", "apps/console#daily-digest (M2b)", "packages/memory (case-scoped records, M4)", "apps/console#case-view (M4)"],
     surface: "public",
   },
   "task.state": {
@@ -211,12 +217,12 @@ export const EVENT_REGISTRY: Record<AuditEventType, EventRegistration> = {
   },
   "artifact.stored": {
     producers: ["packages/artifacts (store, M4)"],
-    consumers: ["apps/console#run-trace (M2b)"],
+    consumers: ["apps/console#run-trace (M2b)", "packages/artifacts (extraction pipeline resolves the hash reference, M4)"],
     surface: "public",
   },
   "artifact.extracted": {
     producers: ["packages/artifacts (extraction, M4)"],
-    consumers: ["apps/console#run-trace (M2b)", "packages/quality#graders (M3)"],
+    consumers: ["apps/console#run-trace (M2b)", "packages/quality#graders (M3)", "workflows/inbox-triage (extracted text feeds classification, M4)"],
     surface: "public",
   },
   "approval.request": {
