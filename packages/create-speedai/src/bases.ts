@@ -25,6 +25,11 @@ export const BASE_PACKS: readonly BasePack[] = [
       { from: "Contract", target: "pascalSing", wordEndOnly: true },
       { from: "contract", target: "kebabSing", wordEndOnly: true },
       { from: "CONTRACT", target: "screamSing" },
+      // Paired quoted key: the scenario input record's key is written as an
+      // object literal in code (scenarios.ts `contract: {...}`) and read as a
+      // bracket string (testkit.ts `input["contract"]`). Both must produce the
+      // SAME form — the camel identifier form — so the pair stays wired.
+      { from: '"contract"', target: "camelSing" },
     ],
   },
 ];

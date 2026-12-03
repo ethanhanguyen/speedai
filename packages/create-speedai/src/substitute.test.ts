@@ -139,6 +139,9 @@ describe("contracts tokens → ndas", () => {
     expect(substitute("/* contracts */ const contracts;")).toBe("/* vendor-papers */ const vendorPapers;");
     // Schema constants are code positions — underscore screaming form.
     expect(substitute("const SCHEMA = CONTRACT_REF_SCHEMA;")).toBe("const SCHEMA = VENDOR_PAPER_REF_SCHEMA;");
+    // Paired quoted key: the bracket string and the object literal key must
+    // produce the SAME form or the scenario input record unwires.
+    expect(substitute('const contract = scenario.input["contract"];')).toBe('const vendorPaper = scenario.input["vendorPaper"];');
   });
 
   it("markdown fenced code follows code rules, prose follows the declared forms", () => {
