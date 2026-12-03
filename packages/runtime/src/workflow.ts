@@ -366,7 +366,10 @@ function inlineAndValidateGraph<TState extends object, TConfig>(
   const queue: number[] = [0];
   while (queue.length > 0) {
     const index = queue.shift();
-    const entry = index === undefined ? undefined : inlined[index];
+    if (index === undefined) {
+      continue;
+    }
+    const entry = inlined[index];
     if (entry === undefined) {
       continue;
     }

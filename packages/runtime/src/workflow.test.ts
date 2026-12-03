@@ -281,7 +281,7 @@ describe("defineWorkflow v2 — graph validation fails fast with paths", () => {
     expect(() =>
       defineWorkflow(
         graphDefinition([
-          route({ name: "decide", targets: {}, decide: async () => "x" }),
+          route({ name: "decide", targets: {}, decide: async () => "x" as never }),
           { name: "one", run: async () => ({}) },
         ]),
       ),
@@ -334,7 +334,7 @@ describe("defineWorkflow v2 — graph validation fails fast with paths", () => {
       defineWorkflow(
         graphDefinition([
           { name: "one", run: async () => ({}) },
-          fanOut({ name: "process", over: "items", into: "label", item: async ({ item }) => String(item) }),
+          fanOut({ name: "process", over: "items", into: "label", item: async ({ item }) => String(item) as never }),
         ]),
       ),
     ).toThrow(/writes state key "label" whose schema is not an array/);
@@ -342,7 +342,7 @@ describe("defineWorkflow v2 — graph validation fails fast with paths", () => {
       defineWorkflow(
         graphDefinition([
           { name: "one", run: async () => ({}) },
-          fanOut({ name: "process", over: "missing", into: "items", item: async ({ item }) => String(item) }),
+          fanOut({ name: "process", over: "missing" as never, into: "items", item: async ({ item }) => String(item) }),
         ]),
       ),
     ).toThrow(/reads state key "missing" which is not declared in outputs/);
@@ -352,7 +352,7 @@ describe("defineWorkflow v2 — graph validation fails fast with paths", () => {
     expect(() =>
       defineWorkflow(
         graphDefinition([
-          ask({ name: "ask-owner", into: "not-declared", question: async () => "q", schema: z.string() }),
+          ask({ name: "ask-owner", into: "not-declared" as never, question: async () => "q", schema: z.string() as never }),
           { name: "one", run: async () => ({}) },
         ]),
       ),
@@ -402,7 +402,7 @@ describe("defineWorkflow v2 — the graph walk", () => {
     answer: string;
   }
 
-  function walkDefinition(overrides?: { decide?: (state: WalkState) => Promise<string>; items?: string[] }) {
+  function walkDefinition(overrides?: { decide?: (state: WalkState) => Promise<"skip" | "process">; items?: string[] }) {
     return defineWorkflow<WalkState, undefined>({
       name: "walk-workflow",
       triggers: [manualTrigger()],
@@ -416,7 +416,7 @@ describe("defineWorkflow v2 — the graph walk", () => {
         route({
           name: "route-branch",
           targets: { skip: null, process: "analyze" },
-          decide: ({ state }) => overrides?.decide?.(state) ?? Promise.resolve(state.label === "urgent" ? "skip" : "process"),
+          decide: ({ state }) => overrides?.decide?.(state) ?? Promise.resolve(state.label === "urgent" ? ("skip" as const) : ("process" as const)),
         }),
         fanOut({
           name: "analyze",
@@ -459,7 +459,7 @@ describe("defineWorkflow v2 — the graph walk", () => {
   });
 
   it("a route returning an undeclared branch fails loudly inside the checkpoint", async () => {
-    const workflow = walkDefinition({ decide: async () => "nope" });
+    const workflow = walkDefinition({ decide: async () => "nope" as never });
     const { ctx } = fakeContext();
     await expect(workflow.runner(task({ trigger: "manual" }), ctx)).rejects.toThrow(/route "route-branch" returned branch "nope"/);
   });

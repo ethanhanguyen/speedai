@@ -59,7 +59,7 @@ const branchWorkflow = defineWorkflow<BranchState, undefined>({
     route({
       name: "choose-branch",
       targets: { slow: "slow-branch", fast: "fast-branch" },
-      decide: ({ task }) => Promise.resolve(String(task.payload["branch"] ?? "fast")),
+      decide: ({ task }) => Promise.resolve(String(task.payload["branch"] ?? "fast") as "slow" | "fast"),
     }),
     {
       name: "slow-branch",
