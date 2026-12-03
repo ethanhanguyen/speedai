@@ -165,7 +165,7 @@ happens after M2, the repo still stands (SDK slice + reference app + console).
   check:silence green; harness 20/20 at 100% accuracy, $0.000002 total; injected-regression
   red-run demonstrated then reverted (task report).
 
-## M3.5 — Process expressiveness · *inserted between M3 and M4*
+## M3.5 — Process expressiveness · *inserted between M3 and M4* · **STATUS: done ✅ (exec)**
 
 M3 proved the platform can *watch* complex workflows; M3.5 makes complex workflows
 *expressible*. Real client processes branch, fan out, wait on people, and span weeks —
@@ -192,6 +192,23 @@ the flat step list cannot carry them. Evidence base: one DBOS workflow per task 
   idempotency gate (kill at item k of N → resume completes only unfinished items, zero
   double-execution); askHuman restart-resume gate (the M2a pattern: ask → SIGKILL →
   answer via email → resumes, 5× zero flakes).
+- ✅ Done (M3.5 exec): mechanism probe first — DBOS 5.7.0 parallel `runStep` with
+  instance-qualified names survives SIGKILL with replay-stable results (3× zero
+  flakes); `ctx.stepAll` reserves every item's step id up front (DBOS.reserveStep) so
+  the pool's timing can never reorder the history, capped by
+  `runtime.fanOut.maxConcurrency`. `defineWorkflow` v2: route/fanOut/ask/sequence
+  nodes, load-time validation with paths (unknown/backward targets, unreachable
+  nodes, duplicates, overlapping writes, non-array `over`/`into`); forward-only
+  graphs, terminator routes for exclusive branches. `ctx.ask` + approval gateway:
+  `kind` ("action" | "info"), question + JSON answer schema persisted
+  (migration 0002), decision `"answer"` carries the typed answer; email channel
+  treats free-text replies as answers, gateway rejects kind mismatches loudly;
+  `approval.answerMaxChars` from config. `apps/inbox`: urgency branch skips the
+  draft, missing-info emails ask the owner and reply with the typed answer; harness
+  gains the branched scenario (21 total). Console approvals card renders asks as
+  questions with an answer affordance. Gates green: branch-and-kill 2×, fan-out
+  idempotency 2×, ask restart-resume 5× zero flakes, SLA chain reuse tested,
+  check:wiring/surface/config/silence + lint + typecheck + full suite green.
 
 ## M4 — Reference app hardening + deploy story · *weeks 14–17*
 

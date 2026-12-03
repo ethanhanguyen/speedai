@@ -128,20 +128,25 @@ step stays narrow — deliberately: narrow prompts are what the quality engine c
 Complexity is carried by the *structure* (M3.5):
 
 ```ts
-steps: graph([
-  step("extract-clauses"),
-  fanOut("analyze-clause", { over: "clauses" }),        // parallel checkpointed steps
-  route("decide-path", (state) =>                        // branch decision, checkpointed
-    state.severity === "fatal" ? "escalate-draft" : "draft-markup"),
-  ask("missing-schedules", ScheduleListSchema),          // parks the run for a typed answer
-  step("draft-markup"),
-])
+steps: [
+  { name: "extract-clauses", run: ... },
+  fanOut({ name: "analyze-clause", over: "clauses", into: "clauseAnalyses", item: ... }), // parallel checkpointed steps, "analyze-clause[i]" names
+  route({                                                  // branch decision, checkpointed;
+    name: "decide-path",
+    targets: { escalate: "escalate-draft", normal: "draft-markup" },
+    decide: ({ state }) => Promise.resolve(state.severity === "fatal" ? "escalate" : "normal"),
+  }),
+  ask({ name: "missing-schedules", into: "schedules", question: ..., schema: ScheduleListSchema }), // parks the run for a typed answer
+  { name: "draft-markup", run: ... },
+]
 ```
 
 Three structural primitives, no new engine. The graph compiles onto the same
 checkpointed `DBOS.runStep` machinery the runtime already executes: branch decisions are
-made inside checkpointed route steps and recorded in state, so replay reconstructs every
-branch taken from `step.checkpoint` results — zero new event types. `ask` generalizes the
+made inside checkpointed route steps and their recorded results (`{ branch, target }`)
+reconstruct every branch taken from `step.checkpoint` events — zero new event types.
+Fall-through is the rule (mutually exclusive branches exit with terminator routes);
+graphs are forward-only. `ask` generalizes the
 approval gateway: a request gains a kind (`"action" | "info"`); an info request parks the
 run for a typed answer through the same queue, SLA chain, and delivery channels. And
 weeks-long processes get a first-class **case entity** (M4, with `memory`): a long-lived

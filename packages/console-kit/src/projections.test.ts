@@ -61,6 +61,22 @@ describe("approvals card projection", () => {
     expect(model.decided).toHaveLength(1);
     expect(model.decided[0]?.decision).toMatchObject({ decision: "approve", actor: "owner@example.test", channel: "email" });
   });
+
+  it("surfaces info asks (M3.5) as questions with the answer in the decision trail", () => {
+    const model = buildApprovalsCard([
+      record({ type: "approval.request", workspaceId: "w", taskId: "t1", payload: { approvalId: "q1", tool: "ask:missing-info", summary: "What is the invoice number?", kind: "info", question: "What is the invoice number?" } }),
+      record({ type: "approval.decision", workspaceId: "w", taskId: "t1", payload: { approvalId: "q1", decision: "answer", actor: "owner@example.test", channel: "email", kind: "info", answer: "INV-2231", edits: null } }),
+      record({ type: "approval.request", workspaceId: "w", taskId: "t2", payload: { approvalId: "a2", tool: "send-reply", riskLevel: "consequential", summary: "Reply to Beta" } }),
+    ]);
+    const answered = model.decided[0];
+    expect(answered?.kind).toBe("info");
+    expect(answered?.question).toBe("What is the invoice number?");
+    expect(answered?.decision).toMatchObject({ decision: "answer", actor: "owner@example.test", channel: "email" });
+    // The pending action approval is untouched; legacy events (no kind) stay actions.
+    expect(model.pending.map((approval) => approval.approvalId)).toEqual(["a2"]);
+    expect(model.pending[0]?.kind).toBe("action");
+    expect(model.pending[0]?.question).toBeNull();
+  });
 });
 
 describe("quality card projection", () => {
