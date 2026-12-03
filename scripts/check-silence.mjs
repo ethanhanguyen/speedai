@@ -9,7 +9,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-const DOMAIN_PACKAGES = ["packages/audit", "packages/runtime", "packages/approval", "packages/quality", "packages/routing", "packages/config", "packages/connect", "packages/artifacts", "packages/memory"];
+const DOMAIN_PACKAGES = ["packages/audit", "packages/runtime", "packages/approval", "packages/quality", "packages/routing", "packages/config", "packages/connect", "packages/artifacts", "packages/memory", "packages/console-kit"];
 const FAILURE_PATH_EVENTS = ["escalation.raised", "alert.raised"];
 
 const problems = [];

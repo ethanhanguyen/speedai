@@ -6,7 +6,7 @@ import globals from "globals";
 import importPlugin from "eslint-plugin-import";
 import tseslint from "typescript-eslint";
 
-const domainDirs = ["packages/audit/**", "packages/approval/**", "packages/quality/**", "packages/routing/**", "packages/runtime/**"];
+const domainDirs = ["packages/audit/**", "packages/approval/**", "packages/quality/**", "packages/routing/**", "packages/runtime/**", "packages/console-kit/**"];
 
 export default tseslint.config(
   {
@@ -91,7 +91,7 @@ export default tseslint.config(
     // and test fixtures bootstrap their own environment (spawning workers, harness
     // DSNs); production code paths may not.
     files: ["{packages,apps,workflows}/**/*.ts"],
-    ignores: ["packages/config/**/*.ts", "**/*.test.ts", "packages/runtime/test/**", "apps/inbox/test/**"],
+    ignores: ["packages/config/**/*.ts", "**/*.test.ts", "packages/runtime/test/**", "apps/inbox/test/**", "apps/console/src/dev.ts"],
     rules: {
       "no-restricted-syntax": [
         "error",
