@@ -12,3 +12,6 @@ coverage/
 vitest-report.*
 runs/
 .zshrcapps/console/AGENTS.md
+
+# Artifact store local-driver root (runtime data, never source)
+.artifacts/
