@@ -1,8 +1,25 @@
 # Deploy — `docker compose up` (M4)
 
 One command brings up the full stack: durable worker (the inbox reference app),
-owner console, Postgres (app store + DBOS system store), MinIO (S3-compatible
-artifact storage), and a one-shot bootstrap that migrates every schema.
+owner console, Postgres (app store + DBOS system store), rustfs (S3-compatible
+artifact storage — MinIO's community images were removed from Docker Hub in
+Oct 2025 and the community edition archived in Feb 2026), and a one-shot
+bootstrap that migrates every schema.
+
+## Local dev without Docker
+
+```sh
+pnpm install
+pnpm dev:console             # embedded Postgres + inbox reference app + console
+```
+
+One command boots the embedded Postgres (the same harness the tests use),
+runs the seeded inbox end-to-end through the durable runtime, and starts the
+Next.js console against the same audit log — no Docker, no external services,
+zero API cost (mock model). The console prints its URL (default
+`http://localhost:3100`, simple mode; `/power` for the run list and audit
+explorer). `pnpm dev:inbox` runs the worker alone and prints where the
+run-history JSON files land.
 
 ## Fresh deploy
 
@@ -22,7 +39,7 @@ under 15 minutes on a clean machine, image pulls included).
 | `worker` | durable runs | inbox app (queue, approval gateway, quality passes, artifacts, memory); email adapter follows `connect.email.provider` (mock fixtures or production IMAP) |
 | `console` | owner console | both modes; projects the audit log read-only |
 | `postgres` | two stores | `speedai` (app data) + `speedai_dbos_system` (durable-execution checkpoints), separate databases on one instance |
-| `minio` (+`minio-setup`) | artifact storage | used when `artifacts.driver` is `s3`; the `local` driver uses a volume-backed `.artifacts` directory |
+| `artifacts` (+`artifacts-setup`) | artifact storage (rustfs, S3-compatible) | used when `artifacts.driver` is `s3`; the `local` driver uses a volume-backed `.artifacts` directory |
 
 ## Configuration surface (invariant 3)
 

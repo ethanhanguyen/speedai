@@ -33,29 +33,38 @@ services:
         condition: service_healthy
     restart: "no"
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+  # S3-compatible artifact storage. MinIO removed its community images from
+  # Docker Hub (Oct 2025) and archived the community edition (Feb 2026), so the
+  # stack ships rustfs — an S3-compatible server — in its place (M6).
+  artifacts:
+    image: rustfs/rustfs:latest
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER required}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD required}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ACCESS_KEY: ${SPEEDAI_S3_ACCESS_KEY_ID:?SPEEDAI_S3_ACCESS_KEY_ID required}
+      RUSTFS_SECRET_KEY: ${SPEEDAI_S3_SECRET_ACCESS_KEY:?SPEEDAI_S3_SECRET_ACCESS_KEY required}
     volumes:
-      - miniodata:/data
+      - artifactsdata:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9000/health"]
       interval: 5s
       timeout: 3s
       retries: 20
 
-  # One-shot: create the artifacts bucket MinIO is missing it.
-  minio-setup:
-    image: minio/mc:latest
-    command: ["sh", "-c", "mc alias set local http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD && mc mb --ignore-existing local/${MINIO_BUCKET:-speedai-artifacts}"]
+  # One-shot: create the artifacts bucket if it is missing.
+  artifacts-setup:
+    image: amazon/aws-cli:latest
+    command:
+      - sh
+      - -c
+      - |
+        aws --endpoint-url http://artifacts:9000 s3api head-bucket --bucket "${SPEEDAI_S3_BUCKET:-speedai-artifacts}" 2>/dev/null ||
+        aws --endpoint-url http://artifacts:9000 s3api create-bucket --bucket "${SPEEDAI_S3_BUCKET:-speedai-artifacts}"
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      AWS_ACCESS_KEY_ID: ${SPEEDAI_S3_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${SPEEDAI_S3_SECRET_ACCESS_KEY}
+      AWS_DEFAULT_REGION: us-east-1
     depends_on:
-      minio:
+      artifacts:
         condition: service_healthy
     restart: "no"
 
@@ -96,5 +105,5 @@ services:
 
 volumes:
   pgdata:
-  miniodata:
+  artifactsdata:
   artifacts:
