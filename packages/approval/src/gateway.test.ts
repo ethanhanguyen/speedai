@@ -47,6 +47,7 @@ function harness(overrides?: {
   chain?: { role: string; waitSeconds: number }[];
   roles?: Record<string, string[]>;
   channels?: DeliveryChannel[];
+  answerMaxChars?: number;
 }) {
   const settings = testSettings(db, {
     workspace: {
@@ -55,6 +56,7 @@ function harness(overrides?: {
         escalationChain: overrides?.chain ?? [{ role: "owner", waitSeconds: 3_600 }],
         roles: overrides?.roles ?? { owner: ["owner@acme.test"] },
         enabledChannels: overrides?.channels?.map((channel) => channel.name) ?? ["console"],
+        ...(overrides?.answerMaxChars !== undefined ? { answerMaxChars: overrides.answerMaxChars } : {}),
       },
     },
   });
@@ -273,5 +275,115 @@ describe("email reply parsing", () => {
     // The audit event carries the full attribution including the channel.
     const events = (await readEvents(db.appSql, { workspaceId: WS, types: ["approval.decision"], limit: 10 })).events;
     expect(events[0]?.payload).toMatchObject({ approvalId, decision: "approve", actor: "owner@acme.test", edits: null, channel: "email" });
+  });
+});
+
+// ----------------------------------------------- info asks (M3.5 askHuman) --
+
+describe("info asks (M3.5 askHuman) — the same queue, one delivery path", () => {
+  function infoRequest(overrides?: Partial<ApprovalRequest>): ApprovalRequest {
+    return request({
+      tool: "ask:missing-info",
+      riskLevel: undefined,
+      kind: "info",
+      question: "What is the invoice number?",
+      summary: "What is the invoice number?",
+      ...overrides,
+    });
+  }
+
+  it("parks in the same queue, delivers the question, and returns the typed answer with attribution", async () => {
+    const { gateway, delivered, log } = harness();
+    const pendingDecision = gateway.decide(infoRequest());
+    for (let i = 0; i < 100 && delivered.length === 0; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const message = delivered[0] as Extract<DeliveryMessage, { kind: "approval.request" }>;
+    const approvalId = message.approvalId;
+    expect(message.requestKind).toBe("info");
+    expect(message.question).toBe("What is the invoice number?");
+
+    const result = await gateway.submitDecision({ approvalId, decision: "answer", actor: "owner@acme.test", answer: "INV-2231", channel: "email" });
+    expect(result.applied).toBe(true);
+
+    const decision = (await pendingDecision) as ApprovalDecision;
+    expect(decision).toMatchObject({ decision: "answer", actor: "owner@acme.test", answer: "INV-2231" });
+
+    // The queue row carries the kind, question, and the answer-schema blob.
+    const row = (await db.appSql`SELECT kind, question, answer_schema FROM approval.requests WHERE id = ${approvalId}`)[0] as unknown as { kind: string; question: string; answer_schema: unknown };
+    expect(row.kind).toBe("info");
+    expect(row.question).toBe("What is the invoice number?");
+
+    const events = (await readEvents(db.appSql, { workspaceId: WS, types: ["approval.decision"], limit: 10 })).events;
+    expect(events[0]?.payload).toMatchObject({ approvalId, decision: "answer", actor: "owner@acme.test", kind: "info", answer: "INV-2231", channel: "email" });
+    void log;
+  });
+
+  it("rejects an answer on an action approval and approve/reject on an info ask — loudly, never applied", async () => {
+    const { gateway, delivered } = harness();
+    const action = gateway.decide(request());
+    for (let i = 0; i < 100 && delivered.length === 0; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const actionId = (delivered[0] as Extract<DeliveryMessage, { kind: "approval.request" }>).approvalId;
+    const rejectedAnswer = await gateway.submitDecision({ approvalId: actionId, decision: "answer", actor: "owner@acme.test", answer: "x", channel: "console" });
+    expect(rejectedAnswer.applied, `answer on action rejected: ${rejectedAnswer.reason ?? ""}`).toBe(false);
+    const approvedAction = await gateway.submitDecision({ approvalId: actionId, decision: "approve", actor: "owner@acme.test", channel: "console" });
+    expect(approvedAction.applied, `approve applied: ${approvedAction.reason ?? ""}`).toBe(true);
+    await action;
+
+    const { gateway: infoGateway, delivered: infoDelivered } = harness();
+    const pendingInfo = infoGateway.decide(infoRequest());
+    for (let i = 0; i < 100 && infoDelivered.length === 0; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const infoId = (infoDelivered[0] as Extract<DeliveryMessage, { kind: "approval.request" }>).approvalId;
+    const rejectedApprove = await infoGateway.submitDecision({ approvalId: infoId, decision: "approve", actor: "owner@acme.test", channel: "console" });
+    expect(rejectedApprove.applied, `approve on info rejected: ${rejectedApprove.reason ?? ""}`).toBe(false);
+    const answeredInfo = await infoGateway.submitDecision({ approvalId: infoId, decision: "answer", actor: "owner@acme.test", answer: "the answer", channel: "console" });
+    expect(answeredInfo.applied, `answer applied: ${answeredInfo.reason ?? ""}`).toBe(true);
+    await expect(pendingInfo).resolves.toMatchObject({ decision: "answer" });
+  });
+
+  it("rejects empty and oversized answers per the configured limit", async () => {
+    const { gateway, delivered } = harness({ answerMaxChars: 10 });
+    const pendingDecision = gateway.decide(infoRequest());
+    for (let i = 0; i < 100 && delivered.length === 0; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const approvalId = (delivered[0] as Extract<DeliveryMessage, { kind: "approval.request" }>).approvalId;
+    expect(await gateway.submitDecision({ approvalId, decision: "answer", actor: "owner@acme.test", channel: "console" })).toMatchObject({ applied: false, reason: /non-empty answer/ });
+    expect(await gateway.submitDecision({ approvalId, decision: "answer", actor: "owner@acme.test", answer: "0123456789X", channel: "console" })).toMatchObject({ applied: false, reason: /10-character limit/ });
+    expect(await gateway.submitDecision({ approvalId, decision: "answer", actor: "owner@acme.test", answer: "short", channel: "console" })).toMatchObject({ applied: true });
+    await expect(pendingDecision).resolves.toMatchObject({ answer: "short" });
+  });
+
+  it("an unanswered ask walks the same SLA chain and exhausts loudly", async () => {
+    const { gateway } = harness({
+      chain: [
+        { role: "owner", waitSeconds: 0.01 },
+        { role: "manager", waitSeconds: 0.01 },
+      ],
+      roles: { owner: ["owner@acme.test"], manager: ["manager@acme.test"] },
+    });
+    await expect(gateway.decide(infoRequest())).rejects.toThrow(/escalation chain of 2 tier\(s\) exhausted/);
+    const escalations = (await readEvents(db.appSql, { workspaceId: WS, types: ["escalation.raised"], limit: 10 })).events;
+    expect(escalations).toHaveLength(2);
+  });
+
+  it("a replayed ask resolves to the stored answer — restart-safe (the M2a pattern)", async () => {
+    const { gateway, delivered } = harness();
+    // The SAME request object replays (production: ctx.ask re-derives the same
+    // id from run + ask name + question digest).
+    const req = infoRequest();
+    const first = gateway.decide(req);
+    for (let i = 0; i < 100 && delivered.length === 0; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const approvalId = (delivered[0] as Extract<DeliveryMessage, { kind: "approval.request" }>).approvalId;
+    await gateway.submitDecision({ approvalId, decision: "answer", actor: "owner@acme.test", answer: "the answer", channel: "console" });
+    expect(await first).toMatchObject({ decision: "answer", answer: "the answer" });
+    // The replayed step re-ensures the SAME row and gets the stored answer — no re-ask.
+    expect(await gateway.decide(req)).toMatchObject({ decision: "answer", answer: "the answer" });
   });
 });
