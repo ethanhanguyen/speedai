@@ -37,6 +37,53 @@ export interface AgentFacade {
   run(prompt: string): Promise<{ text: string }>;
 }
 
+/** Payload of one priced model call — the model.call event body. */
+export interface ModelCallPayload {
+  model: string;
+  promptTokens: number;
+  completionTokens: number;
+  usdCost: number;
+  policy: string;
+}
+
+/**
+ * Wrap a language model so every call is priced and audit-emitted (invariant 3:
+ * an unpriced model fails loudly instead of silently spending). Shared by the
+ * agent facade AND the artifacts VLM extractor — one pricing implementation,
+ * no copies (invariant 2). `emit` receives the model.call payload.
+ */
+export function createPricedModel(deps: {
+  model: LanguageModelV4;
+  priceTable: RuntimeKnobs["priceTable"];
+  policy: string;
+  log: Logger;
+  emit: (payload: ModelCallPayload) => Promise<void>;
+}): LanguageModelV4 {
+  return wrapLanguageModel({
+    model: deps.model,
+    middleware: [
+      {
+        wrapGenerate: async ({ doGenerate, model: called }) => {
+          const result = await doGenerate();
+          const modelId = called.modelId;
+          const price = deps.priceTable[modelId];
+          if (!price) {
+            throw new Error(
+              `runtime.pricing.models has no entry for model "${modelId}" — add a priced version to config before running it (invariant 3: no unpriced model spend)`,
+            );
+          }
+          const promptTokens = result.usage.inputTokens.total ?? 0;
+          const completionTokens = result.usage.outputTokens.total ?? 0;
+          const usdCost = (promptTokens * price.inputUsdPerMTok + completionTokens * price.outputUsdPerMTok) / TOKENS_PER_MILLION;
+          await deps.emit({ model: modelId, promptTokens, completionTokens, usdCost, policy: deps.policy });
+          deps.log.info({ modelId, promptTokens, completionTokens, usdCost }, "model call complete");
+          return result;
+        },
+      },
+    ],
+  });
+}
+
 export function createAgentFacade(deps: AgentFacadeDeps): AgentFacade {
   // Routing (M3) decides WHICH model this facade uses and what the model.call
   // events report as the policy — the workspace default when the caller passes
@@ -59,28 +106,14 @@ export function createAgentFacade(deps: AgentFacadeDeps): AgentFacade {
       runId: deps.bindings.runId,
     });
 
-  const pricedModel = wrapLanguageModel({
+  const pricedModel = createPricedModel({
     model,
-    middleware: [
-      {
-        wrapGenerate: async ({ doGenerate, model: called }) => {
-          const result = await doGenerate();
-          const modelId = called.modelId;
-          const price = deps.knobs.priceTable[modelId];
-          if (!price) {
-            throw new Error(
-              `runtime.pricing.models has no entry for model "${modelId}" — add a priced version to config before running it (invariant 3: no unpriced model spend)`,
-            );
-          }
-          const promptTokens = result.usage.inputTokens.total ?? 0;
-          const completionTokens = result.usage.outputTokens.total ?? 0;
-          const usdCost = (promptTokens * price.inputUsdPerMTok + completionTokens * price.outputUsdPerMTok) / TOKENS_PER_MILLION;
-          await emit("model.call", { model: modelId, promptTokens, completionTokens, usdCost, policy: decision.policy });
-          deps.log.info({ modelId, promptTokens, completionTokens, usdCost }, "model call complete");
-          return result;
-        },
-      },
-    ],
+    priceTable: deps.knobs.priceTable,
+    policy: decision.policy,
+    log: deps.log,
+    emit: async (payload) => {
+      await emit("model.call", payload);
+    },
   });
 
   const tools: ToolSet = {};

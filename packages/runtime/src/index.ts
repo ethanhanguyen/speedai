@@ -27,7 +27,7 @@ export {
   type TaskPayloadView,
   type TaskRunner,
 } from "./executor.ts";
-export { createAgentFacade, type AgentFacadeDeps } from "./agent.ts";
+export { createAgentFacade, createPricedModel, type AgentFacadeDeps, type ModelCallPayload } from "./agent.ts";
 export { RUNTIME_MIGRATION_FILES, RUNTIME_TABLE_SPECS } from "./tables.ts";
 export {
   ask,
