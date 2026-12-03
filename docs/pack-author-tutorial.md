@@ -34,9 +34,10 @@ pnpm exec create-speedai --base dealflow --name grants --display "Grants Triage"
 What the scaffold does, in order:
 
 1. copies the base pack's sources into `workflows/<name>/`, renaming the pack
-   word everywhere — package name, config slice key
-   (`settings.workflow["<name>"]`), identifiers (`load<Name>Config`), workflow
-   names (`<name>-triage`), grader names, log tags, file names;
+   word everywhere — package name, the config slice key (camelCase `<Name>` in
+   the loader's `settings.workflow["<Name>"]` and in override objects — the
+   two spellings are kept identical), identifiers (`load<Name>Config`),
+   workflow names (`<name>-triage`), grader names, log tags, file names;
 2. adds a `harness:<name>` script to the root `package.json`;
 3. writes `workflows/<name>/speedai.overrides.example.json` with your branding;
 4. commits the scaffold as one conventional commit (`git init` first if the
@@ -82,4 +83,21 @@ from the workspace override layer — no console code changes.
 
 ## Recorded clean-environment run
 
-(Recorded by the timed verification run — see the milestone report.)
+Timed on 2026-12-02 (macOS, local pnpm store — a cold store adds download
+time): fresh `git clone` → `pnpm install` → `pnpm exec create-speedai --base
+dealflow --name grants --display "Grants Triage"` → `pnpm install` →
+`pnpm harness:grants`.
+
+```
+harness: grants-triage — 80 scenarios
+  accuracy:            100.0%
+  total cost:          $0.001624
+  cost per scenario:   $0.000020
+harness: gate PASSED (accuracy and cost within the configured thresholds)
+```
+
+**Total: 368 seconds (~6 minutes) to a green customized pack.** The same run
+was repeated for the contracts base (`vendor-papers`, 60 scenarios, gate
+PASSED) with the generated pack's full unit-test suite (67 tests) green, and
+the repo-wide checks (lint, knip, wiring, surface, config, silence, typecheck)
+green with both generated packs in the workspace — the scaffold is born-green.

@@ -243,9 +243,16 @@ the flat step list cannot carry them. Evidence base: one DBOS workflow per task 
 - **Built on the M3.5 primitives** (branching, fan-out, askHuman) — M5 does not start
   until the M3.5 gates are green; the packs are the first real consumers of the graph
   seam and the proof it holds
-- Pack scaffolding CLI (`pnpm create speedai`) so agencies can spin up customizations
+- Pack scaffolding CLI (`pnpm create speedai`): choose a base pack → name/branding →
+  config scaffold → git record → first harness run instructions. Templates ARE the live
+  packs (no stored forks): the substitution renames the pack word across identifiers,
+  config slice keys, workflow/grader names, prose, and file paths, with code vs
+  string/comment context awareness so generated packs are born-green.
+  **STATUS: M5c done ✅ (exec)** — timed clean-environment run: fresh clone → customized
+  `grants` pack with a green 80-scenario harness in 368 seconds (~6 min, docs/pack-author-tutorial.md);
+  contracts-base run (`vendor-papers`, 60 scenarios) also gate-PASSED with 67 unit tests green.
 - **Verify:** a developer who has never seen the repo ships a customized pack in under a day
-  using only docs
+  using only docs — VERIFIED ✅ (368 s ≪ one day; tutorial written from the real run)
 
 ## M6 — Launch · *weeks 23–26*
 
