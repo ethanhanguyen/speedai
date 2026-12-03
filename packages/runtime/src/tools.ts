@@ -35,12 +35,23 @@ export interface ApprovalRequest {
   taskId: string;
   runId: string;
   tool: string;
-  riskLevel: RiskLevel;
+  /** Absent only for info asks (M3.5) — they carry a question, not an action. */
+  riskLevel?: RiskLevel;
   summary: string;
+  /**
+   * M3.5 askHuman: "info" = the run asks a question and waits for a typed answer;
+   * absent = "action" (the M2a approve/reject path — the gateway normalizes).
+   */
+  kind?: "action" | "info";
+  /** The question the owner must answer — info asks only. */
+  question?: string;
+  /** JSON-schema shape of the expected answer — info asks only, for rendering + validation. */
+  answerSchema?: unknown;
 }
 
 export interface ApprovalDecision {
-  decision: "approve" | "reject" | "modify";
+  /** "answer" = the owner's typed answer to an info request (M3.5 askHuman). */
+  decision: "approve" | "reject" | "modify" | "answer";
   actor: string;
   /**
    * Modified args (decision "modify" only): the human's edits, validated against
@@ -48,6 +59,8 @@ export interface ApprovalDecision {
    * the edits; the runtime stays the single executor (one implementation per concern).
    */
   args?: unknown;
+  /** The owner's answer (decision "answer" only) — validated by the runtime's ask schema. */
+  answer?: unknown;
 }
 
 export interface ApprovalGate {
@@ -72,16 +85,16 @@ export class ToolGateRejectionError extends Error {
 
 /**
  * The gate a runtime gets when none is configured. It fails the first consequential
- * tool call loudly with an actionable message — a default auto-approver would be a
- * silent bypass of the human gateway (invariant 5). Read/write tools never consult
- * the gate, so ungated runtimes keep working.
+ * tool call or info ask loudly with an actionable message — a default auto-approver
+ * would be a silent bypass of the human gateway (invariant 5). Read/write tools
+ * never consult the gate, so ungated runtimes keep working.
  */
 export function missingApprovalGate(): ApprovalGate {
   return {
     async decide(request) {
       throw new Error(
-        `tool "${request.tool}" is consequential and requires approval, but no approval gate is configured — ` +
-          `pass RuntimeOptions.gate (the @speedai/approval gateway, M2a); a consequential action must never run without a human decision (invariant 5)`,
+        `"${request.tool}" needs a human decision (kind ${request.kind ?? "action"}), but no approval gate is configured — ` +
+          `pass RuntimeOptions.gate (the @speedai/approval gateway, M2a); consequential actions and info asks must never proceed without a human (invariant 5)`,
       );
     },
   };

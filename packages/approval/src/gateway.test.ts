@@ -247,10 +247,13 @@ describe("email reply parsing", () => {
     expect(rejected).toMatchObject({ ok: true, decision: "reject" });
   });
 
-  it("returns null for non-reply mail and a loud reason for reply-shaped junk", () => {
+  it("returns null for non-reply mail, parses decisions, and treats free text as an answer (validated by the gateway)", () => {
     expect(parseApprovalReply({ from: "a@b.test", subject: "lunch?", body: "want to grab lunch" })).toBeNull();
-    const junk = parseApprovalReply({ from: "a@b.test", subject: "Re: [approval:apr_abc123] x", body: "maybe???" });
-    expect(junk).toMatchObject({ ok: false, reason: /unparseable decision keyword/ });
+    // Free text IS an answer (M3.5 askHuman) — the gateway rejects it loudly when
+    // the request was an action approval (see submitDecision's kind validation).
+    const answer = parseApprovalReply({ from: "a@b.test", subject: "Re: [approval:apr_abc123] x", body: "maybe???" });
+    expect(answer).toMatchObject({ ok: true, decision: "answer", answer: "maybe???" });
+    expect(parseApprovalReply({ from: "a@b.test", subject: "Re: [approval:apr_abc123] x", body: "  \n  " })).toMatchObject({ ok: false });
   });
 
   it("processApprovalReply routes parsed replies into the gateway with email attribution", async () => {

@@ -3,15 +3,15 @@
 // non-generated column must be written by a code path. One declared list per table.
 import type { TableSpec } from "@speedai/audit";
 
-export const APPROVAL_MIGRATION_FILES = ["0001_approval_init.sql"] as const;
+export const APPROVAL_MIGRATION_FILES = ["0001_approval_init.sql", "0002_info_asks.sql"] as const;
 
 /** Columns of approval.requests and the paths that write them (gateway.ts). */
-const REQUESTS_COLUMNS = ["id", "workspace_id", "task_id", "run_id", "tool", "risk_level", "summary", "status", "requested_at", "chain_index", "delivered_channels"] as const;
-const REQUESTS_WRITER_COLUMNS = ["id", "workspace_id", "task_id", "run_id", "tool", "risk_level", "summary", "status", "chain_index", "delivered_channels"] as const;
+const REQUESTS_COLUMNS = ["id", "workspace_id", "task_id", "run_id", "tool", "risk_level", "summary", "status", "requested_at", "chain_index", "delivered_channels", "kind", "question", "answer_schema"] as const;
+const REQUESTS_WRITER_COLUMNS = ["id", "workspace_id", "task_id", "run_id", "tool", "risk_level", "summary", "status", "chain_index", "delivered_channels", "kind", "question", "answer_schema"] as const;
 
 /** Columns of approval.decisions and the paths that write them (gateway.ts). */
-const DECISIONS_COLUMNS = ["approval_id", "workspace_id", "decision", "actor", "args", "channel", "decided_at"] as const;
-const DECISIONS_WRITER_COLUMNS = ["approval_id", "workspace_id", "decision", "actor", "args", "channel"] as const;
+const DECISIONS_COLUMNS = ["approval_id", "workspace_id", "decision", "actor", "args", "answer", "channel", "decided_at"] as const;
+const DECISIONS_WRITER_COLUMNS = ["approval_id", "workspace_id", "decision", "actor", "args", "answer", "channel"] as const;
 
 export const APPROVAL_TABLE_SPECS: readonly TableSpec[] = [
   {

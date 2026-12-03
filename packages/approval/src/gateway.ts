@@ -37,30 +37,38 @@ export interface ApprovalRequestRow {
   task_id: string;
   run_id: string;
   tool: string;
-  risk_level: string;
+  risk_level: string | null;
   summary: string;
   status: string;
   requested_at: string;
   chain_index: number;
   delivered_channels: string[];
+  /** M3.5: "action" (approve/reject) or "info" (askHuman — question + typed answer). */
+  kind: string;
+  question: string | null;
+  answer_schema: unknown;
 }
 
 export interface ApprovalDecisionRecord {
   approvalId: string;
   workspaceId: string;
-  decision: "approve" | "reject" | "modify";
+  /** "answer" = the owner's typed answer to an info request (M3.5). */
+  decision: "approve" | "reject" | "modify" | "answer";
   actor: string;
   args: unknown;
+  answer: unknown;
   channel: string;
   decidedAt: string;
 }
 
 export interface SubmitDecisionInput {
   approvalId: string;
-  decision: "approve" | "reject" | "modify";
+  decision: "approve" | "reject" | "modify" | "answer";
   actor: string;
   /** Modified args — required for "modify", captured verbatim for the audit record. */
   args?: unknown;
+  /** The owner's answer — required for "answer" (info asks), rejected otherwise. */
+  answer?: unknown;
   channel: string;
 }
 
@@ -120,13 +128,18 @@ export function createApprovalGateway(deps: { settings: Settings; sql: Sql; deli
   };
 
   async function ensureRequest(request: ApprovalRequest): Promise<ApprovalRequestRow> {
+    const kind = request.kind ?? "action";
     await sql`
-      INSERT INTO approval.requests (id, workspace_id, task_id, run_id, tool, risk_level, summary, status)
-      VALUES (${request.approvalId}, ${request.workspaceId}, ${request.taskId}, ${request.runId}, ${request.tool}, ${request.riskLevel}, ${request.summary}, 'pending')
+      INSERT INTO approval.requests (id, workspace_id, task_id, run_id, tool, risk_level, summary, status, kind, question, answer_schema)
+      VALUES (
+        ${request.approvalId}, ${request.workspaceId}, ${request.taskId}, ${request.runId}, ${request.tool},
+        ${request.riskLevel ?? null}, ${request.summary}, 'pending',
+        ${kind}, ${request.question ?? null}, ${request.answerSchema === undefined ? null : sql.json(request.answerSchema as never)}
+      )
       ON CONFLICT (id) DO NOTHING
     `;
     const rows = await sql`
-      SELECT id, workspace_id, task_id, run_id, tool, risk_level, summary, status, requested_at, chain_index, delivered_channels
+      SELECT id, workspace_id, task_id, run_id, tool, risk_level, summary, status, requested_at, chain_index, delivered_channels, kind, question, answer_schema
       FROM approval.requests WHERE id = ${request.approvalId}
     `;
     return rows[0] as unknown as ApprovalRequestRow;
@@ -139,6 +152,7 @@ export function createApprovalGateway(deps: { settings: Settings; sql: Sql; deli
       decision: row.decision as ApprovalDecisionRecord["decision"],
       actor: String(row.actor),
       args: row.args,
+      answer: row.answer,
       channel: String(row.channel),
       decidedAt: new Date(row.decided_at as string).toISOString(),
     };
@@ -146,7 +160,7 @@ export function createApprovalGateway(deps: { settings: Settings; sql: Sql; deli
 
   async function readDecision(approvalId: string): Promise<ApprovalDecisionRecord | null> {
     const rows = await sql`
-      SELECT approval_id, workspace_id, decision, actor, args, channel, decided_at
+      SELECT approval_id, workspace_id, decision, actor, args, answer, channel, decided_at
       FROM approval.decisions WHERE approval_id = ${approvalId}
     `;
     const row = rows[0];
@@ -154,13 +168,19 @@ export function createApprovalGateway(deps: { settings: Settings; sql: Sql; deli
   }
 
   function toGateDecision(record: ApprovalDecisionRecord): ApprovalDecision {
-    // exactOptionalPropertyTypes: args is set only when a modify actually carried one.
-    return record.args === null || record.args === undefined
-      ? { decision: record.decision, actor: record.actor }
-      : { decision: record.decision, actor: record.actor, args: record.args };
+    // exactOptionalPropertyTypes: optional fields are set only when actually present.
+    const decision: ApprovalDecision = { decision: record.decision, actor: record.actor };
+    if (record.args !== null && record.args !== undefined) {
+      decision.args = record.args;
+    }
+    if (record.answer !== null && record.answer !== undefined) {
+      decision.answer = record.answer;
+    }
+    return decision;
   }
 
   async function deliverRequest(request: ApprovalRequest, row: ApprovalRequestRow): Promise<void> {
+    const kind = row.kind === "info" ? "info" : "action";
     const message: DeliveryMessage = {
       kind: "approval.request",
       workspaceId: request.workspaceId,
@@ -170,6 +190,8 @@ export function createApprovalGateway(deps: { settings: Settings; sql: Sql; deli
       tool: request.tool,
       summary: request.summary,
       respondWithinSeconds: approval.escalationChain[0]?.waitSeconds ?? 0,
+      // exactOptionalPropertyTypes: info-ask fields are set only when present.
+      ...(kind === "info" ? { requestKind: "info" as const, question: row.question ?? request.summary } : {}),
     };
     // Delivery itself filters by enabledChannels; the except list makes replays
     // and re-entries skip channels that already accepted the request.
@@ -248,10 +270,10 @@ export function createApprovalGateway(deps: { settings: Settings; sql: Sql; deli
 
     async submitDecision(input) {
       const rows = await sql`
-        SELECT id, workspace_id, task_id, run_id, tool, status
+        SELECT id, workspace_id, task_id, run_id, tool, status, kind
         FROM approval.requests WHERE id = ${input.approvalId}
       `;
-      const row = rows[0] as unknown as Pick<ApprovalRequestRow, "id" | "workspace_id" | "task_id" | "run_id" | "tool" | "status"> | undefined;
+      const row = rows[0] as unknown as Pick<ApprovalRequestRow, "id" | "workspace_id" | "task_id" | "run_id" | "tool" | "status" | "kind"> | undefined;
       if (row === undefined) {
         logFor({ workspaceId: "approval-gateway" }).warn({ approvalId: input.approvalId }, "decision arrived for an unknown approval id — ignoring");
         return { applied: false, reason: "unknown approval id" };
@@ -269,11 +291,32 @@ export function createApprovalGateway(deps: { settings: Settings; sql: Sql; deli
         log.warn({ approvalId: row.id, actor: input.actor }, "modify decision without args rejected — edits are required for a modify");
         return { applied: false, reason: "modify decision requires args" };
       }
+      // Info asks (M3.5) accept ONLY answers; action approvals accept ONLY
+      // approve/reject/modify — the wrong kind fails loudly instead of silently
+      // answering an action or approving a question.
+      const requestKind = row.kind === "info" ? "info" : "action";
+      if (input.decision === "answer" && requestKind !== "info") {
+        log.warn({ approvalId: row.id, actor: input.actor, requestKind }, "answer submitted for a non-info request — rejected");
+        return { applied: false, reason: "this request is an action approval, not a question — reply approve or reject" };
+      }
+      if (input.decision !== "answer" && requestKind === "info") {
+        log.warn({ approvalId: row.id, actor: input.actor, requestKind, decision: input.decision }, "approve/reject submitted for an info request — rejected");
+        return { applied: false, reason: "this request is a question — reply with your answer" };
+      }
+      if (input.decision === "answer" && (input.answer === undefined || typeof input.answer !== "string" || input.answer.trim().length === 0)) {
+        log.warn({ approvalId: row.id, actor: input.actor }, "answer decision without a non-empty answer rejected");
+        return { applied: false, reason: "an answer decision requires a non-empty answer" };
+      }
+      if (typeof input.answer === "string" && input.answer.length > approval.answerMaxChars) {
+        log.warn({ approvalId: row.id, actor: input.actor, length: input.answer.length, limit: approval.answerMaxChars }, "answer exceeds the configured length limit — rejected");
+        return { applied: false, reason: `answer exceeds the ${String(approval.answerMaxChars)}-character limit` };
+      }
       const argsJson = input.args === undefined ? null : input.args;
+      const answerJson = input.decision === "answer" ? input.answer : null;
       try {
         await sql`
-          INSERT INTO approval.decisions (approval_id, workspace_id, decision, actor, args, channel)
-          VALUES (${input.approvalId}, ${row.workspace_id}, ${input.decision}, ${input.actor}, ${sql.json(argsJson as never)}, ${input.channel})
+          INSERT INTO approval.decisions (approval_id, workspace_id, decision, actor, args, answer, channel)
+          VALUES (${input.approvalId}, ${row.workspace_id}, ${input.decision}, ${input.actor}, ${sql.json(argsJson as never)}, ${sql.json(answerJson as never)}, ${input.channel})
         `;
       } catch (err) {
         log.warn({ err, approvalId: row.id }, "decision insert raced an existing record — treating as redelivery");
@@ -284,7 +327,15 @@ export function createApprovalGateway(deps: { settings: Settings; sql: Sql; deli
         workspaceId: row.workspace_id,
         taskId: row.task_id,
         runId: row.run_id,
-        payload: { approvalId: input.approvalId, decision: input.decision, actor: input.actor, edits: argsJson, channel: input.channel },
+        payload: {
+          approvalId: input.approvalId,
+          decision: input.decision,
+          actor: input.actor,
+          edits: argsJson,
+          channel: input.channel,
+          kind: requestKind,
+          answer: answerJson,
+        },
       });
       await sql`UPDATE approval.requests SET status = 'decided' WHERE id = ${row.id} AND status = 'pending'`;
       log.info({ approvalId: row.id, decision: input.decision, actor: input.actor, channel: input.channel }, "approval decision recorded");
@@ -319,5 +370,12 @@ export async function processApprovalReply(
     deps.log.warn({ from: message.from, subject: message.subject, reason: parsed.reason }, "approval reply could not be parsed — dropped");
     return { applied: false, reason: parsed.reason };
   }
-  return deps.gateway.submitDecision({ approvalId: parsed.approvalId, decision: parsed.decision, actor: parsed.actor, channel: "email" });
+  return deps.gateway.submitDecision({
+    approvalId: parsed.approvalId,
+    decision: parsed.decision,
+    actor: parsed.actor,
+    // exactOptionalPropertyTypes: the answer travels only on answer decisions.
+    ...(parsed.decision === "answer" ? { answer: parsed.answer } : {}),
+    channel: "email",
+  });
 }

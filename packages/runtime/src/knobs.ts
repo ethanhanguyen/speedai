@@ -14,6 +14,8 @@ export interface RuntimeKnobs {
   /** model id → priced version (invariant 3: prices never inline). */
   priceTable: Settings["runtime"]["pricing"]["models"];
   escalation: { owners: string[] };
+  /** Fan-out execution (M3.5): max parallel checkpointed steps per fan-out node. */
+  fanOut: { maxConcurrency: number };
   audit: { batchSize: number };
   /** Routing policies + budgets (M3) — the facade resolves models through these. */
   routing: RoutingKnobs;
@@ -40,6 +42,7 @@ export function runtimeKnobs(settings: Settings): RuntimeKnobs {
     },
     priceTable: settings.runtime.pricing.models,
     escalation: { owners: settings.runtime.escalation.owners },
+    fanOut: { maxConcurrency: settings.runtime.fanOut.maxConcurrency },
     audit: { batchSize: settings.audit.insertBatchSize },
     routing: routingKnobs(settings),
   };

@@ -74,6 +74,10 @@ const RuntimeLeafFields = {
   escalation: {
     owners: z.array(z.string().min(1)),
   },
+  fanOut: {
+    /** Max parallel checkpointed steps per fan-out node (M3.5, workspace-overridable). */
+    maxConcurrency: z.number().int().min(1),
+  },
 } as const;
 
 // Each group is fully defaulted at the leaf level, so `{}` is a valid group: the
@@ -112,6 +116,10 @@ export const RuntimeSettingsSchema = z.object({
     ...RuntimeLeafFields.escalation,
     owners: RuntimeLeafFields.escalation.owners.default([]),
   }).prefault({}),
+  fanOut: z.object({
+    ...RuntimeLeafFields.fanOut,
+    maxConcurrency: RuntimeLeafFields.fanOut.maxConcurrency.default(8),
+  }).prefault({}),
 });
 
 // Per-workflow config slices (M1c): keyed by workflow name, values opaque to this
@@ -134,6 +142,8 @@ const ApprovalLeafFields = {
   /** SLA chain: wait `waitSeconds` on `role`; a breach escalates to the next tier. */
   escalationChain: z.array(z.strictObject({ role: z.string().min(1), waitSeconds: z.number().min(0) })),
   enabledChannels: z.array(z.enum(APPROVAL_CHANNELS)).min(1),
+  /** Max accepted length of an info-ask answer (email channel is free text). */
+  answerMaxChars: z.number().int().min(1),
   email: z.strictObject({ ownerAddress: z.email(), replyFolder: z.string().min(1) }).optional(),
   humanlayer: z.strictObject({ baseUrl: z.url() }).optional(),
 } as const;
@@ -146,6 +156,7 @@ export const ApprovalSettingsSchema = z
     roles: ApprovalLeafFields.roles.default({}),
     escalationChain: ApprovalLeafFields.escalationChain.default([{ role: "owner", waitSeconds: 86_400 }]),
     enabledChannels: ApprovalLeafFields.enabledChannels.default(["console"]),
+    answerMaxChars: ApprovalLeafFields.answerMaxChars.default(4_000),
   })
   .superRefine((value, ctx) => {
     if (value.enabledChannels.includes("email") && value.email === undefined) {
@@ -344,12 +355,14 @@ export const OverridesSchema = z.strictObject({
     agent: z.object(RuntimeLeafFields.agent).partial().optional(),
     pricing: z.object(RuntimeLeafFields.pricing).partial().optional(),
     escalation: z.object(RuntimeLeafFields.escalation).partial().optional(),
+    fanOut: z.object(RuntimeLeafFields.fanOut).partial().optional(),
   }).optional(),
   approval: z.strictObject({
     pollIntervalMs: ApprovalLeafFields.pollIntervalMs.optional(),
     roles: ApprovalLeafFields.roles.optional(),
     escalationChain: ApprovalLeafFields.escalationChain.optional(),
     enabledChannels: ApprovalLeafFields.enabledChannels.optional(),
+    answerMaxChars: ApprovalLeafFields.answerMaxChars.optional(),
     email: ApprovalLeafFields.email,
     humanlayer: ApprovalLeafFields.humanlayer,
   }).optional(),

@@ -114,8 +114,11 @@ describe("fan-out mechanism: parallel instance-qualified steps survive SIGKILL",
         // result — replay returns the checkpointed result without re-running the
         // body, so "completed" must appear exactly once across the restart.
         expect(completed, `${name} completed exactly once`).toHaveLength(1);
-        const result = payloadOf(completed[0]!).result as { item: string; verdict: string };
-        expect(result).toEqual({ item, verdict: "ok" });
+        const completedEvent = completed[0];
+        if (completedEvent === undefined) {
+          throw new Error(`${name} has no completed checkpoint`);
+        }
+        expect(payloadOf(completedEvent).result).toEqual({ item, verdict: "ok" });
       }
 
       // The killed item re-ran: started before the kill and again after recovery.

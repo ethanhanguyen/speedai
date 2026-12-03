@@ -29,8 +29,14 @@ export function SimpleView({ refreshIntervalMs, actor }: { refreshIntervalMs: nu
   });
 
   const decision = useMutation({
-    mutationFn: (input: { approvalId: string; decision: "approve" | "reject" }) => {
-      const body: DecisionBody = { approvalId: input.approvalId, decision: input.decision, actor };
+    mutationFn: (input: { approvalId: string; decision: "approve" | "reject" | "answer"; answer?: string }) => {
+      const body: DecisionBody = {
+        approvalId: input.approvalId,
+        decision: input.decision,
+        actor,
+        // exactOptionalPropertyTypes: the answer travels only on answer decisions.
+        ...(input.answer !== undefined ? { answer: input.answer } : {}),
+      };
       return postJson<DecisionResponse>("/api/decision", body);
     },
     onSuccess: () => {
@@ -54,6 +60,12 @@ export function SimpleView({ refreshIntervalMs, actor }: { refreshIntervalMs: nu
           const result = await decision.mutateAsync({ approvalId, decision: decisionName });
           if (!result.applied) {
             throw new Error(result.reason ?? "decision was not applied");
+          }
+        }}
+        onAnswer={async (approvalId, answer) => {
+          const result = await decision.mutateAsync({ approvalId, decision: "answer", answer });
+          if (!result.applied) {
+            throw new Error(result.reason ?? "answer was not applied");
           }
         }}
       />

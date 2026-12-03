@@ -30,12 +30,21 @@ export {
 export { createAgentFacade, type AgentFacadeDeps } from "./agent.ts";
 export { RUNTIME_MIGRATION_FILES, RUNTIME_TABLE_SPECS } from "./tables.ts";
 export {
+  ask,
   defineWorkflow,
   emailInbound,
+  fanOut,
   manualTrigger,
+  route,
   scheduleTrigger,
+  sequence,
   QualityConfigSchema,
+  type AskNode,
+  type FanOutNode,
+  type GraphNode,
   type GraderTier,
+  type RouteNode,
+  type SequenceNode,
   type StepArgs,
   type Workflow,
   type WorkflowDefinition,

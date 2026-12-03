@@ -63,17 +63,31 @@ const PayloadSchemas = {
   "approval.request": z.object({
     approvalId: z.string().min(1),
     tool: z.string().min(1),
-    riskLevel: z.enum(["read", "write", "consequential"]),
+    riskLevel: z.enum(["read", "write", "consequential"]).nullish(),
     summary: z.string().min(1),
+    // M3.5: a request gains a kind. "info" = the run asks a question and waits
+    // for a typed answer (askHuman); absent/null = "action" (M2a approve/reject).
+    // Producer: packages/runtime ctx.ask. Consumers: packages/approval#gateway
+    // (submitDecision kind validation, delivery wording), apps/console
+    // #approvals-card (renders info requests as questions).
+    kind: z.enum(["action", "info"]).nullish(),
+    /** The question the owner must answer — info asks only. */
+    question: z.string().min(1).nullish(),
+    /** JSON-schema shape of the expected answer — info asks only; drives the console's answer affordance. */
+    answerSchema: z.unknown().nullish(),
   }),
   "approval.decision": z.object({
     approvalId: z.string().min(1),
-    decision: z.enum(["approve", "reject", "modify"]),
+    // "answer" = the owner answered an info request (M3.5 askHuman).
+    decision: z.enum(["approve", "reject", "modify", "answer"]),
     actor: z.string().min(1),
     edits: z.unknown().nullish(),
     // Where the decision arrived from (email, console, humanlayer) — part of the
     // audited attribution.
     channel: z.string().min(1),
+    kind: z.enum(["action", "info"]).nullish(),
+    /** The owner's typed answer to an info request — decision "answer" only. */
+    answer: z.unknown().nullish(),
   }),
   "action.executed": z.object({
     action: z.string().min(1),
@@ -206,13 +220,13 @@ export const EVENT_REGISTRY: Record<AuditEventType, EventRegistration> = {
     surface: "public",
   },
   "approval.request": {
-    producers: ["packages/runtime (approval hook, M1b)"],
+    producers: ["packages/runtime (approval hook, M1b)", "packages/runtime (ctx.ask info requests, M3.5)"],
     consumers: ["packages/approval#gateway (M2a)", "apps/console#approvals-card (M2b)"],
     surface: "public",
   },
   "approval.decision": {
-    producers: ["packages/approval (gateway, M2a)"],
-    consumers: ["apps/console#approvals-card (M2b)", "packages/quality#protection-grader (M3)"],
+    producers: ["packages/approval (gateway, M2a)", "packages/approval (typed answers to info asks, M3.5)"],
+    consumers: ["apps/console#approvals-card (M2b)", "packages/quality#protection-grader (M3)", "packages/runtime (ctx.ask resumes with the answer, M3.5)"],
     surface: "public",
   },
   "action.executed": {

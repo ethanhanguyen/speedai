@@ -11,14 +11,16 @@
 // - runId is assigned atomically at claim time (`run_<task id>`) and travels inside
 //   the checkpointed workflow input, so a recovered run keeps its identity.
 import { join } from "node:path";
-import { DBOS } from "@dbos-inc/dbos-sdk";
+import { DBOS, type StepReservation } from "@dbos-inc/dbos-sdk";
 import { runMigrations, type AuditEventInput } from "@speedai/audit";
 import { createLogger, type Logger, type Settings } from "@speedai/config";
 import type { RoutingPolicyName } from "@speedai/routing";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
 import type { Sql } from "postgres";
+import { toJSONSchema, type ZodType } from "zod";
 import { createAgentFacade, type AgentFacade } from "./agent.ts";
 import { emitEvent } from "./events.ts";
+import { argsDigest, approvalIdFor } from "./idempotency.ts";
 import { MockTrigger, type TaskIntake } from "./intake.ts";
 import { runtimeKnobs, type RuntimeKnobs } from "./knobs.ts";
 import { claimQueuedTasks, type QueuedTask } from "./queue.ts";
@@ -73,6 +75,23 @@ export interface TaskContext {
    * owner notification) before rethrowing.
    */
   step<T>(name: string, fn: () => Promise<T>): Promise<T>;
+  /**
+   * Fan-out (M3.5): every item runs as its own checkpointed step with an
+   * instance-qualified name `name[index]`. Step ids are RESERVED up front in item
+   * order (DBOS.reserveStep) so the pool's timing can never reorder the workflow
+   * history; the pool caps parallelism at settings.runtime.fanOut.maxConcurrency
+   * (invariant 3 — never inline). A killed run resumes with completed items
+   * replayed from their checkpoints and only unfinished items re-executing.
+   */
+  stepAll<T, R>(name: string, items: readonly T[], fn: (item: T, index: number) => Promise<R>): Promise<R[]>;
+  /**
+   * askHuman (M3.5): parks the run in a waiting step until a human answers the
+   * question (or the SLA chain exhausts). The answer is validated against the
+   * schema inside the checkpoint; a bad answer fails the run loudly. The SAME
+   * persistent queue, SLA chain, delivery channels, and decision audit as any
+   * approval — one queue, one delivery path (invariant 2).
+   */
+  ask<T>(options: { name: string; question: string; schema: ZodType<T> }): Promise<T>;
   /** Audited tool call with approval gating and idempotency for consequential tools. */
   callTool<TArgs, TOut>(spec: ToolSpec<TArgs, TOut>, args: unknown): Promise<TOut>;
   /** Agent facade bound to this task's audit context. */
@@ -200,6 +219,102 @@ export function createRuntime(options: RuntimeOptions): Runtime {
       taskId: task.id,
       runId,
       step: stepFn,
+      // Fan-out (M3.5): reservations fix every item's position in the workflow
+      // history BEFORE the pool starts, so a kill at item k and the pool's
+      // timing-dependent start order can never desync replay. The audit body and
+      // retry knobs are identical to stepFn — one checkpointing implementation.
+      stepAll: async <T, R>(name: string, items: readonly T[], fn: (item: T, index: number) => Promise<R>): Promise<R[]> => {
+        const reservations: StepReservation[] = items.map(() => DBOS.reserveStep());
+        const results = new Array<R | undefined>(items.length).fill(undefined);
+        let next = 0;
+        // A failed item propagates WITHOUT its own escalation: Promise.all rejects
+        // and the runner's outer catch escalates the run exactly once. Escalating
+        // per item would interleave concurrent runStep ids on the failure path.
+        const workerCount = Math.min(knobs.fanOut.maxConcurrency, items.length);
+        const workers = Array.from({ length: workerCount }, async () => {
+          for (;;) {
+            const index = next;
+            if (index >= items.length) {
+              return;
+            }
+            next += 1;
+            const item = items[index];
+            const reservation = reservations[index];
+            if (item === undefined || reservation === undefined) {
+              throw new Error(`fan-out "${name}": pool raced past the item list at index ${String(index)} — internal invariant violated`);
+            }
+            const stepName = `${name}[${String(index)}]`;
+            try {
+              results[index] = await reservation.run(
+                async () => {
+                  await emitTask("step.checkpoint", { stepId: stepName, name: stepName, status: "started" });
+                  try {
+                    const result = await fn(item, index);
+                    await emitTask("step.checkpoint", { stepId: stepName, name: stepName, status: "completed", result: result ?? null });
+                    return result;
+                  } catch (err) {
+                    await emitTask("step.checkpoint", { stepId: stepName, name: stepName, status: "failed" });
+                    taskLog.error({ err, step: stepName }, "fan-out item attempt failed");
+                    throw err;
+                  }
+                },
+                {
+                  name: `step:${stepName}`,
+                  retriesAllowed: true,
+                  maxAttempts,
+                  intervalSeconds: knobs.step.intervalSeconds,
+                  backoffRate: knobs.step.backoffRate,
+                },
+              );
+            } catch (err) {
+              taskLog.error({ err, step: stepName }, "fan-out item exhausted its retry budget — failing the fan-out");
+              throw err;
+            }
+          }
+        });
+        await Promise.all(workers);
+        return results as R[];
+      },
+      // askHuman (M3.5): one waiting checkpoint reusing the M2a approval machinery.
+      // The approval id derives from (run, ask name, question digest) so a step
+      // replay after a crash resolves to the SAME pending ask — the owner's answer
+      // survives the restart (the M2a restart-safe-resume pattern, reused).
+      ask: async <T>({ name, question, schema }: { name: string; question: string; schema: ZodType<T> }): Promise<T> => {
+        const answerSchema = toJSONSchema(schema, { io: "input" });
+        const approvalId = approvalIdFor(runId, `ask:${name}`, argsDigest(question));
+        return stepFn(`ask:${name}`, async () => {
+          await emitTask("approval.request", {
+            approvalId,
+            tool: `ask:${name}`,
+            summary: question,
+            kind: "info",
+            question,
+            answerSchema,
+          });
+          const decision = await gate.decide({
+            approvalId,
+            workspaceId: task.workspaceId,
+            taskId: task.id,
+            runId,
+            tool: `ask:${name}`,
+            summary: question,
+            kind: "info",
+            question,
+            answerSchema,
+          });
+          if (decision.decision !== "answer") {
+            taskLog.error({ ask: name, actor: decision.actor, approvalId, decision: decision.decision }, "info request was not answered — an ask cannot proceed on approve/reject");
+            throw new Error(`ask "${name}" got decision "${decision.decision}" from ${decision.actor} (approval ${approvalId}) — an info request must be answered to proceed`);
+          }
+          const parsed = schema.safeParse(decision.answer);
+          if (!parsed.success) {
+            taskLog.error({ ask: name, actor: decision.actor, approvalId, issues: parsed.error.issues.length }, "ask answer failed schema validation — run cannot proceed");
+            throw new Error(`ask "${name}": answer from ${decision.actor} (approval ${approvalId}) failed schema validation — ${parsed.error.message}`);
+          }
+          taskLog.info({ ask: name, actor: decision.actor, approvalId }, "ask answered — resuming with the answer");
+          return parsed.data;
+        });
+      },
       callTool: (spec, args) =>
         callTool({ sql, knobs, log: taskLog, gate, bindings: { workspaceId: task.workspaceId, taskId: task.id, runId } }, spec, args),
       agent: (agentOptions) =>

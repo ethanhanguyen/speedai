@@ -17,6 +17,10 @@ export type DeliveryMessage =
       tool: string;
       summary: string;
       respondWithinSeconds: number;
+      /** M3.5: "info" = the owner is asked a question and must reply with the answer. */
+      requestKind?: "action" | "info";
+      /** The question to answer — info requests only. */
+      question?: string;
     }
   | { kind: "escalation"; workspaceId: string; taskId: string; runId: string; reason: string }
   | {
@@ -125,10 +129,15 @@ export interface MailTransport {
 /** Subject token every approval request carries; replies quote it back. */
 export const APPROVAL_SUBJECT_TAG = "approval:";
 
-/** Bound on the decision-keyword snippet quoted in logs/errors. */
-const MAX_KEYWORD_SNIPPET = 32;
-
 function approvalRequestBody(message: Extract<DeliveryMessage, { kind: "approval.request" }>): string {
+  if (message.requestKind === "info") {
+    return (
+      `Question: ${message.question ?? message.summary}\n\n` +
+      `This run needs your answer before it can continue. Reply to this email with your answer ` +
+      `(the first lines of your reply are taken as the answer). You have ${String(message.respondWithinSeconds)} seconds ` +
+      `before this request escalates.\n\nApproval id: ${message.approvalId}`
+    );
+  }
   return (
     `Action needed: ${message.summary}\n\n` +
     `This needs your approval before it runs. Reply to this email with "approve" or "reject" ` +
@@ -278,15 +287,19 @@ export function createHttpHumanLayerClient(deps: { baseUrl: string; apiKey: stri
 
 export type ParsedApprovalReply =
   | { ok: true; approvalId: string; decision: "approve" | "reject"; actor: string }
+  /** M3.5: the reply body is the owner's answer — the gateway validates it against the request kind. */
+  | { ok: true; approvalId: string; decision: "answer"; actor: string; answer: string }
   | { ok: false; reason: string }
   | null;
 
 /**
  * Parse an owner's reply email. null = not an approval reply at all (no subject
  * tag); ok:false = reply-shaped but the decision keyword is unparseable. The
- * approval id travels in the quoted subject; the decision is the first non-empty
- * body line. Email replies carry approve/reject only — modify needs structured
- * args and belongs to the console/HumanLayer surfaces.
+ * approval id travels in the quoted subject. A reply starting with approve/reject
+ * is that decision; ANY other free text is treated as an ANSWER to an info
+ * request (M3.5 askHuman) — the gateway rejects it loudly if the request was an
+ * action approval, so a typo'd keyword can never approve an action silently.
+ * Modify still needs structured args and belongs to the console/HumanLayer surfaces.
  */
 export function parseApprovalReply(message: { from: string; subject: string; body: string }): ParsedApprovalReply {
   const bracket = message.subject.match(/\[approval:([^\]\s]+)\]/);
@@ -300,7 +313,7 @@ export function parseApprovalReply(message: { from: string; subject: string; bod
     .map((line) => line.trim().toLowerCase())
     .find((line) => line.length > 0);
   if (firstLine === undefined) {
-    return { ok: false, reason: "reply body is empty — expected \"approve\" or \"reject\"" };
+    return { ok: false, reason: "reply body is empty — expected \"approve\", \"reject\", or your answer" };
   }
   if (firstLine.startsWith("approve")) {
     return { ok: true, approvalId, decision: "approve", actor: message.from };
@@ -308,5 +321,9 @@ export function parseApprovalReply(message: { from: string; subject: string; bod
   if (firstLine.startsWith("reject")) {
     return { ok: true, approvalId, decision: "reject", actor: message.from };
   }
-  return { ok: false, reason: `unparseable decision keyword "${firstLine.slice(0, MAX_KEYWORD_SNIPPET)}" — expected "approve" or "reject"` };
+  const answer = message.body.trim();
+  if (answer.length === 0) {
+    return { ok: false, reason: "reply body is empty — expected \"approve\", \"reject\", or your answer" };
+  }
+  return { ok: true, approvalId, decision: "answer", actor: message.from, answer };
 }

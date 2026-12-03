@@ -64,10 +64,12 @@ export interface AuditPageResponse {
 /** POST /api/approvals/decision — the console delivery channel's decision body. */
 export const DecisionBodySchema = z.object({
   approvalId: z.string().min(1),
-  decision: z.enum(["approve", "reject", "modify"]),
+  decision: z.enum(["approve", "reject", "modify", "answer"]),
   actor: z.string().min(1),
   /** Required for "modify" — schema-validated edited args forwarded verbatim. */
   args: z.unknown().optional(),
+  /** Required for "answer" — the owner's answer to an info request (askHuman, M3.5). */
+  answer: z.unknown().optional(),
 });
 export type DecisionBody = z.infer<typeof DecisionBodySchema>;
 export type DecisionResponse = SubmitDecisionResult;

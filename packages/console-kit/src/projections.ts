@@ -88,14 +88,18 @@ export function buildQueueCard(events: readonly AuditEventRecord[]): QueueCardMo
 
 // ---------------------------------------------------------------- approvals card (simple) --
 
-export type ApprovalDecisionName = "approve" | "reject" | "modify";
+export type ApprovalDecisionName = "approve" | "reject" | "modify" | "answer";
 
 export interface ApprovalView {
   approvalId: string;
   taskId: string | null;
   runId: string | null;
+  /** "info" = the owner is asked a question (askHuman); "action" = approve/reject. */
+  kind: "action" | "info";
   tool: string;
   summary: string;
+  /** The question to answer — info requests only; null for action approvals. */
+  question: string | null;
   requestedAt: string;
   /** pending: requested, no decision event yet; decided: attribution attached. */
   status: "pending" | "decided";
@@ -117,12 +121,16 @@ export function buildApprovalsCard(events: readonly AuditEventRecord[]): Approva
   const approvals = new Map<string, ApprovalView>();
   for (const event of asTyped(events)) {
     if (event.type === "approval.request") {
+      const payload = event.payload;
       approvals.set(event.payload.approvalId, {
         approvalId: event.payload.approvalId,
         taskId: event.taskId,
         runId: event.runId,
-        tool: event.payload.tool,
-        summary: event.payload.summary,
+        // Legacy events predate kind — they are action approvals (M2a).
+        kind: payload.kind ?? "action",
+        tool: payload.tool,
+        summary: payload.summary,
+        question: payload.question ?? null,
         requestedAt: event.occurredAt,
         status: "pending",
         decision: null,
@@ -133,8 +141,10 @@ export function buildApprovalsCard(events: readonly AuditEventRecord[]): Approva
         approvalId: event.payload.approvalId,
         taskId: event.taskId,
         runId: event.runId,
+        kind: event.payload.kind ?? "action",
         tool: "(request not in scanned window)",
         summary: "(request not in scanned window)",
+        question: null,
         requestedAt: event.occurredAt,
         status: "decided",
         decision: null,
