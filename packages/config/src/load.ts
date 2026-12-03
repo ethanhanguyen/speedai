@@ -212,6 +212,81 @@ function mergeConsole(
   return merged;
 }
 
+/**
+ * The quality section (M3) is two levels deep in the same style as approval:
+ * top-level knobs plus the optional judge sub-object, merged shallowly
+ * (workflow wins over workspace) with every explicitly-set key recorded.
+ */
+function mergeQuality(
+  workspace: SettingsOverrides["quality"] | undefined,
+  workflow: SettingsOverrides["quality"] | undefined,
+  changes: ConfigChange[],
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = {};
+  for (const layerPatch of [workspace, workflow] as const) {
+    if (!layerPatch) {
+      continue;
+    }
+    const layer = layerPatch === workspace ? "workspace" : "workflow";
+    for (const [key, value] of Object.entries(layerPatch)) {
+      if (value === undefined) {
+        continue;
+      }
+      if (key === "judge") {
+        merged[key] = { ...(merged[key] as Record<string, unknown> | undefined), ...(value as Record<string, unknown>) };
+        for (const [subKey, subValue] of Object.entries(value as Record<string, unknown>)) {
+          if (subValue !== undefined) {
+            changes.push({ path: `quality.judge.${subKey}`, layer });
+          }
+        }
+        continue;
+      }
+      merged[key] = value;
+      changes.push({ path: `quality.${key}`, layer });
+    }
+  }
+  return merged;
+}
+
+/**
+ * The routing section (M3): top-level knobs plus the policies sub-object whose
+ * per-policy entries merge shallowly; the budgets record replaces wholesale (a
+ * partial budget map would silently drop workspaces). Every explicitly-set key
+ * is recorded for config.changed observability.
+ */
+function mergeRouting(
+  workspace: SettingsOverrides["routing"] | undefined,
+  workflow: SettingsOverrides["routing"] | undefined,
+  changes: ConfigChange[],
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = {};
+  for (const layerPatch of [workspace, workflow] as const) {
+    if (!layerPatch) {
+      continue;
+    }
+    const layer = layerPatch === workspace ? "workspace" : "workflow";
+    for (const [key, value] of Object.entries(layerPatch)) {
+      if (value === undefined) {
+        continue;
+      }
+      if (key === "policies") {
+        merged[key] = { ...(merged[key] as Record<string, unknown> | undefined), ...(value as Record<string, unknown>) };
+        for (const [policy, policyPatch] of Object.entries(value as Record<string, unknown>)) {
+          for (const [subKey, subValue] of Object.entries(policyPatch as Record<string, unknown>)) {
+            if (subValue !== undefined) {
+              changes.push({ path: `routing.policies.${policy}.${subKey}`, layer });
+            }
+          }
+        }
+        continue;
+      }
+      merged[key] = value;
+      changes.push({ path: `routing.${key}`, layer });
+    }
+  }
+  return merged;
+}
+
 export function loadSettings(scope: LoadScope = {}): LoadedSettings {
   const env = scope.env ?? process.env;
   const changes: ConfigChange[] = [];
@@ -256,6 +331,8 @@ export function loadSettings(scope: LoadScope = {}): LoadedSettings {
     // exactOptionalPropertyTypes: the optional secret is set only when env carried it.
     approval: humanlayerApiKey === undefined ? approvalMerged : { ...approvalMerged, humanlayerApiKey },
     console: mergeConsole(workspace?.console, workflow?.console, changes),
+    quality: mergeQuality(workspace?.quality, workflow?.quality, changes),
+    routing: mergeRouting(workspace?.routing, workflow?.routing, changes),
     workflow: mergeWorkflow(workspace?.workflow, workflow?.workflow, changes),  };
 
   const result = SettingsSchema.safeParse(candidate);

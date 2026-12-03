@@ -231,3 +231,74 @@ describe("approval settings (M2a)", () => {
     ).not.toThrow();
   });
 });
+
+describe("quality settings (M3)", () => {
+  it("falls back to package defaults — drift gates, harness gates, no judge configured", () => {
+    const { settings, changes } = loadSettings({ env: ENV });
+    expect(settings.quality.pollIntervalMs).toBe(60_000);
+    expect(settings.quality.driftWindow).toBe("24h");
+    expect(settings.quality.alertCooldown).toBe("6h");
+    expect(settings.quality.minVerdictsForDrift).toBe(10);
+    expect(settings.quality.harnessMinAccuracy).toBeCloseTo(0.9);
+    expect(settings.quality.judge).toBeUndefined();
+    expect(changes).toEqual([]);
+  });
+
+  it("workflow override beats workspace override; the judge sub-object merges shallowly", () => {
+    const { settings, changes } = loadSettings({
+      env: ENV,
+      workspace: { quality: { accuracyDropThreshold: 0.1, judge: { modelId: "judge-a" } } },
+      workflow: { quality: { accuracyDropThreshold: 0.2, judge: { modelId: "judge-b" } } },
+    });
+    expect(settings.quality.accuracyDropThreshold).toBeCloseTo(0.2);
+    expect(settings.quality.judge).toEqual({ modelId: "judge-b" });
+    expect(changes).toEqual([
+      { path: "quality.accuracyDropThreshold", layer: "workspace" },
+      { path: "quality.judge.modelId", layer: "workspace" },
+      { path: "quality.accuracyDropThreshold", layer: "workflow" },
+      { path: "quality.judge.modelId", layer: "workflow" },
+    ]);
+  });
+});
+
+describe("routing settings (M3)", () => {
+  it("falls back to package defaults — default policy on the mock model, guarded default budget", () => {
+    const { settings, changes } = loadSettings({ env: ENV });
+    expect(settings.routing.defaultPolicy).toBe("default");
+    expect(settings.routing.policies.default.modelId).toBe("mock-model");
+    expect(settings.routing.policies.cascade).toEqual({ cheapModelId: "mock-model", strongModelId: "mock-model", confidenceThreshold: 0.7 });
+    expect(settings.routing.budgets["*"]).toEqual({ softUsd: 5, hardUsd: 10, windowDays: 30 });
+    expect(changes).toEqual([]);
+  });
+
+  it("workflow override beats workspace override; per-policy entries merge shallowly; budgets replace wholesale", () => {
+    const { settings, changes } = loadSettings({
+      env: ENV,
+      workspace: {
+        routing: {
+          policies: { "cost-capped": { modelId: "cheap-a" } },
+          budgets: { ws1: { softUsd: 1, hardUsd: 2, windowDays: 7 } },
+        },
+      },
+      workflow: {
+        routing: {
+          defaultPolicy: "cost-capped",
+          policies: { "cost-capped": { modelId: "cheap-b" } },
+          budgets: { "*": { softUsd: 3, hardUsd: 4, windowDays: 14 } },
+        },
+      },
+    });
+    expect(settings.routing.defaultPolicy).toBe("cost-capped");
+    expect(settings.routing.policies["cost-capped"].modelId).toBe("cheap-b");
+    expect(settings.routing.budgets).toEqual({ "*": { softUsd: 3, hardUsd: 4, windowDays: 14 } });
+    expect(changes.filter((change) => change.layer === "workflow")).toEqual([
+      { path: "routing.defaultPolicy", layer: "workflow" },
+      { path: "routing.policies.cost-capped.modelId", layer: "workflow" },
+      { path: "routing.budgets", layer: "workflow" },
+    ]);
+  });
+
+  it("rejects an unknown policy name with an actionable error", () => {
+    expect(() => loadSettings({ env: ENV, workspace: { routing: { defaultPolicy: "fastest" as never } } })).toThrow(/routing\.defaultPolicy/);
+  });
+});

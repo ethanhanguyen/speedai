@@ -17,7 +17,7 @@
     "check:wiring": "vitest run packages/audit/src/wiring.check.test.ts packages/runtime/src/wiring.check.test.ts packages/approval/src/wiring.check.test.ts",
     "check:dead": "node scripts/check-stub.mjs dead",
     "check:surface": "vitest run packages/console-kit/src/surface.check.test.ts",
-    "check:config": "node scripts/check-stub.mjs config",
+    "check:config": "node scripts/check-config.mjs",
     "check:silence": "node scripts/check-silence.mjs",
     "tsprune": "ts-prune -i 'vitest.config.ts'",
     "changeset": "changeset",

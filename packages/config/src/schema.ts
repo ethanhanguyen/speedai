@@ -211,6 +211,114 @@ export const ConsoleSettingsSchema = z.strictObject({
     .prefault({}),
 });
 
+// ---------------------------------------------------------------- quality (M3) --
+
+// Leaf validators without defaults — reused by the full settings schema and the
+// override schema (explicit keys only), same pattern as the other sections.
+const QualityLeafFields = {
+  /** Live-sampling + drift-monitor scheduler tick. */
+  pollIntervalMs: z.number().int().min(1),
+  /** Cap on audit events scanned per monitor pass; a truncated scan is logged, never silent. */
+  maxScanEvents: z.number().int().min(1),
+  /** Drift gate: alert when sampled accuracy drops by at least this fraction vs the previous window. */
+  accuracyDropThreshold: z.number().min(0).max(1),
+  /** Drift gate: alert when cost per task rises by at least this fraction vs the previous window. */
+  costIncreaseThreshold: z.number().min(0),
+  /** Minimum verdicts in a window before drift is judged — small samples are noise, not signal. */
+  minVerdictsForDrift: z.number().int().min(1),
+  /** Length of the drift comparison window (duration string, e.g. "24h"). */
+  driftWindow: z.string().min(1),
+  /** Same-kind alerts inside this duration are suppressed (logged, not sent) — no alert storms. */
+  alertCooldown: z.string().min(1),
+  /** Full-harness gate (CI + deploy): minimum scenario accuracy in [0,1]. */
+  harnessMinAccuracy: z.number().min(0).max(1),
+  /** Full-harness gate (CI + deploy): maximum tolerated USD cost per scenario. */
+  harnessMaxCostPerScenarioUsd: z.number().min(0),
+  /**
+   * Rubric-tier judge identity — pinned and disclosed in every verdict it produces.
+   * Optional here; a rubric grader running without it fails loudly (never an
+   * anonymous judge).
+   */
+  judge: z.strictObject({ modelId: z.string().min(1) }).optional(),
+} as const;
+
+export const QualitySettingsSchema = z.strictObject({
+  ...QualityLeafFields,
+  pollIntervalMs: QualityLeafFields.pollIntervalMs.default(60_000),
+  maxScanEvents: QualityLeafFields.maxScanEvents.default(5_000),
+  accuracyDropThreshold: QualityLeafFields.accuracyDropThreshold.default(0.05),
+  costIncreaseThreshold: QualityLeafFields.costIncreaseThreshold.default(0.25),
+  minVerdictsForDrift: QualityLeafFields.minVerdictsForDrift.default(10),
+  driftWindow: QualityLeafFields.driftWindow.default("24h"),
+  alertCooldown: QualityLeafFields.alertCooldown.default("6h"),
+  harnessMinAccuracy: QualityLeafFields.harnessMinAccuracy.default(0.9),
+  harnessMaxCostPerScenarioUsd: QualityLeafFields.harnessMaxCostPerScenarioUsd.default(0.05),
+});
+
+// ---------------------------------------------------------------- routing (M3) --
+
+export const ROUTING_POLICIES = ["default", "cost-capped", "quality-max", "cascade"] as const;
+export type RoutingPolicyName = (typeof ROUTING_POLICIES)[number];
+
+const ModelIdField = z.string().min(1);
+const SingleModelPolicy = z.strictObject({ modelId: ModelIdField });
+
+// Leaf validators without defaults — same reuse pattern as the other sections.
+const RoutingLeafFields = {
+  /** Policy used when a run does not declare one. */
+  defaultPolicy: z.enum(ROUTING_POLICIES),
+  policies: z.strictObject({
+    default: SingleModelPolicy,
+    "cost-capped": SingleModelPolicy,
+    "quality-max": SingleModelPolicy,
+    /** Cheap first; escalate to the strong model when confidence drops below the threshold. */
+    cascade: z.strictObject({
+      cheapModelId: ModelIdField,
+      strongModelId: ModelIdField,
+      confidenceThreshold: z.number().min(0).max(1),
+    }),
+  }),
+  /**
+   * Per-workspace USD budgets, keyed by workspace id; the "*" key is the fallback
+   * for workspaces without their own entry. A hard cap stops new runs from being
+   * claimed; a soft cap raises an alert. Both are audited (alert.raised).
+   */
+  budgets: z.record(
+    z.string().min(1),
+    z.strictObject({
+      softUsd: z.number().min(0),
+      hardUsd: z.number().min(0),
+      /** Spend evaluation window length in days. */
+      windowDays: z.number().int().min(1),
+    }),
+  ),
+  /** How often the budget monitor re-evaluates spend. */
+  pollIntervalMs: z.number().int().min(1),
+} as const;
+
+export const RoutingSettingsSchema = z.strictObject({
+  ...RoutingLeafFields,
+  defaultPolicy: RoutingLeafFields.defaultPolicy.default("default"),
+  policies: z
+    .strictObject({
+      default: z.strictObject({ modelId: ModelIdField.default("mock-model") }).prefault({}),
+      "cost-capped": z.strictObject({ modelId: ModelIdField.default("mock-model") }).prefault({}),
+      "quality-max": z.strictObject({ modelId: ModelIdField.default("mock-model") }).prefault({}),
+      cascade: z
+        .strictObject({
+          cheapModelId: ModelIdField.default("mock-model"),
+          strongModelId: ModelIdField.default("mock-model"),
+          confidenceThreshold: z.number().min(0).max(1).default(0.7),
+        })
+        .prefault({}),
+    })
+    .prefault({}),
+  // Deliberate default budget: a deployment without explicit budgets still gets
+  // guarded (fail-visible, not fail-open) — override per workspace as needed.
+  budgets: RoutingLeafFields.budgets.default({ "*": { softUsd: 5, hardUsd: 10, windowDays: 30 } }),
+  pollIntervalMs: RoutingLeafFields.pollIntervalMs.default(60_000),
+});
+
 export const SettingsSchema = z.object({
   db: DbSettingsSchema,
   log: LogSettingsSchema,
@@ -218,6 +326,8 @@ export const SettingsSchema = z.object({
   runtime: RuntimeSettingsSchema,
   approval: ApprovalSettingsSchema.prefault({}),
   console: ConsoleSettingsSchema.prefault({}),
+  quality: QualitySettingsSchema.prefault({}),
+  routing: RoutingSettingsSchema.prefault({}),
   workflow: WorkflowSettingsSchema.prefault({}),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -259,6 +369,33 @@ export const OverridesSchema = z.strictObject({
       appName: ConsoleThemeLeafFields.appName.optional(),
       primaryColor: ConsoleThemeLeafFields.primaryColor.optional(),
     }).optional(),
+  }).optional(),
+  quality: z.strictObject({
+    pollIntervalMs: QualityLeafFields.pollIntervalMs.optional(),
+    maxScanEvents: QualityLeafFields.maxScanEvents.optional(),
+    accuracyDropThreshold: QualityLeafFields.accuracyDropThreshold.optional(),
+    costIncreaseThreshold: QualityLeafFields.costIncreaseThreshold.optional(),
+    minVerdictsForDrift: QualityLeafFields.minVerdictsForDrift.optional(),
+    driftWindow: QualityLeafFields.driftWindow.optional(),
+    alertCooldown: QualityLeafFields.alertCooldown.optional(),
+    harnessMinAccuracy: QualityLeafFields.harnessMinAccuracy.optional(),
+    harnessMaxCostPerScenarioUsd: QualityLeafFields.harnessMaxCostPerScenarioUsd.optional(),
+    judge: QualityLeafFields.judge,
+  }).optional(),
+  routing: z.strictObject({
+    defaultPolicy: RoutingLeafFields.defaultPolicy.optional(),
+    policies: z.strictObject({
+      default: SingleModelPolicy.partial().optional(),
+      "cost-capped": SingleModelPolicy.partial().optional(),
+      "quality-max": SingleModelPolicy.partial().optional(),
+      cascade: z.strictObject({
+        cheapModelId: ModelIdField.optional(),
+        strongModelId: ModelIdField.optional(),
+        confidenceThreshold: z.number().min(0).max(1).optional(),
+      }).optional(),
+    }).optional(),
+    budgets: RoutingLeafFields.budgets.optional(),
+    pollIntervalMs: RoutingLeafFields.pollIntervalMs.optional(),
   }).optional(),
 });
 export type SettingsOverrides = z.infer<typeof OverridesSchema>;

@@ -3,11 +3,11 @@
 //   wiring  -> M1a (event registry orphan/dangling detection)
 //   dead    -> M1a+ (knip/ts-prune replace this stub once packages export code)
 //   surface -> M2b (console projection coverage)
-//   config  -> M3 (magic-value audit)
+//   config  -> REAL since M3: scripts/check-config.mjs
 //   silence -> real implementation since M1b: scripts/check-silence.mjs
 // Each stub exits 0 until the real check exists, so CI stays green.
 
-const checks = new Set(["wiring", "dead", "surface", "config", "silence"]);
+const checks = new Set(["wiring", "dead", "surface"]);
 const name = process.argv[2];
 
 if (!name || !checks.has(name)) {
