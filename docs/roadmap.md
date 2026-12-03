@@ -123,12 +123,47 @@ happens after M2, the repo still stands (SDK slice + reference app + console).
   check:silence green; `next build` clean (SDK packages externalized for the
   durable-execution SDK's optional telemetry imports).
 
-## M3 — Quality + cost · *weeks 10–13*
+## M3 — Quality + cost · *weeks 10–13* · **STATUS: done ✅**
 
 - `quality`: scenario harness runner, live sampling, G/P/P graders
 - `routing`: policies + per-workspace budgets
 - Inbox app ships its first quality harness (20 seeded scenarios, deterministic graders)
 - **Verify:** PR fails CI on harness regression; sampled accuracy + spend visible in simple mode
+- ✅ Done (M3 exec): `packages/quality` — G/P/P grader framework grading FROM THE AUDIT LOG
+  (deterministic primary: field/exact-output, step trajectory, forbidden tools, approval-obtained
+  protection; pinned LLM judge only for rubric tiers, judge identity from `settings.quality.judge`
+  and disclosed in every verdict), seeded scenario schema + deterministic loader, harness runner
+  emitting `eval.verdict` per verdict with cost/latency capture from `model.call`, and the
+  config-thresholded CI gate (accuracy floor + cost-per-scenario ceiling; zero scenarios = fail).
+  Live sampling scheduler: deterministic FNV-1a rate-based picking with min-per-window top-up,
+  workflow attribution via `task.intake.workflow`, process+protection graders per sampled run.
+  Drift monitor: per-workflow accuracy/cost trendlines over config windows → scoped
+  `alert.raised` (new `scope` payload field) with log-derived cooldown — no parallel alert state.
+  promptfoo evaluated behind the `EvalRunner` seam and REJECTED with a written reason (task
+  report): duplicate grading concern (invariant 2), untyped YAML config layer (invariant 3),
+  requires provider API keys in CI (breaks zero-cost CI). `packages/routing` — policies
+  `default`/`cost-capped`/`quality-max`/`cascade` (cascade escalates on a workflow-declared
+  confidence signal below the config threshold; no signal = cost-first cheap), per-workspace
+  budgets summed from the log via the audit reader: soft cap → `alert.raised` warning, hard cap
+  → critical alert + the runtime claim gate holds NEW runs for breached workspaces (running runs
+  finish; no new task state invented), `assertPricedModels` startup gate over the versioned price
+  table. `packages/runtime` — agent facade resolves model + policy through routing (per-call
+  policy/confidence options); a resolved model with no supplied instance fails loudly; the M1b
+  `runtime.agent.defaultPolicy` placeholder was REMOVED (superseded by `routing.defaultPolicy` —
+  one policy home, no duplication). `packages/audit` — `task.intake` carries the workflow name,
+  `alert.raised` gains scope + the budget producer. `packages/approval` —
+  `alertNotifierFromDelivery`: drift/budget alerts ride the ONE owner delivery path (discharges
+  the registry's alert.raised→delivery consumer). `apps/inbox` — 20-scenario harness
+  (`pnpm harness:inbox`, `--compare` runs cost-capped vs quality-max side-by-side in one
+  command) through the real app incl. the approval gate; monitors wired on config intervals
+  (`runQualityPass()` for on-demand passes); `--compare` shows the mock-priced cost delta.
+  `packages/console-kit`/console — spend card: real `model.call` rollups by day + model in
+  simple mode. `check:config` is real: hardcoded model ids/provider names/cron strings fail the
+  build over domain sources; quality/routing sections validated. CI gains the surface/config/
+  silence gates and the zero-API-cost harness job (actionlint-validated).
+  Gates: lint · typecheck · 116 tests · knip · check:wiring · check:surface · check:config ·
+  check:silence green; harness 20/20 at 100% accuracy, $0.000002 total; injected-regression
+  red-run demonstrated then reverted (task report).
 
 ## M4 — Reference app hardening + deploy story · *weeks 14–17*
 

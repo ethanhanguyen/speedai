@@ -37,3 +37,31 @@ jobs:
 
       - name: Wiring check
         run: pnpm check:wiring
+
+      - name: Surface check
+        run: pnpm check:surface
+
+      - name: Config check
+        run: pnpm check:config
+
+      - name: Silence check
+        run: pnpm check:silence
+
+  harness:
+    name: quality harness (inbox, zero API cost)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run the inbox quality harness
+        run: pnpm harness:inbox
