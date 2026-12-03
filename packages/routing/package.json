@@ -13,8 +13,7 @@
   "dependencies": {
     "@speedai/audit": "workspace:*",
     "@speedai/config": "workspace:*",
-    "postgres": "^3.4.10",
-    "zod": "^4.6.7"
+    "postgres": "^3.4.10"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

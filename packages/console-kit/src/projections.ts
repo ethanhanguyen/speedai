@@ -380,6 +380,9 @@ export interface SpendCardModel {
   byModel: SpendByModel[];
 }
 
+/** Length of the YYYY-MM-DD prefix of an ISO-8601 timestamp — day bucketing for the spend trendline. */
+const ISO_DATE_PREFIX_LENGTH = 10;
+
 /** Build the spend card: model.call rollups straight from the log (no parallel state). */
 export function buildSpendCard(events: readonly AuditEventRecord[]): SpendCardModel {
   const byDay = new Map<string, number>();
@@ -390,7 +393,7 @@ export function buildSpendCard(events: readonly AuditEventRecord[]): SpendCardMo
       continue;
     }
     totalUsd += event.payload.usdCost;
-    const day = event.occurredAt.slice(0, 10);
+    const day = event.occurredAt.slice(0, ISO_DATE_PREFIX_LENGTH);
     byDay.set(day, (byDay.get(day) ?? 0) + event.payload.usdCost);
     const model = byModel.get(event.payload.model) ?? { calls: 0, usd: 0 };
     model.calls += 1;
