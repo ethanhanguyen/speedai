@@ -210,7 +210,7 @@ the flat step list cannot carry them. Evidence base: one DBOS workflow per task 
   idempotency 2×, ask restart-resume 5× zero flakes, SLA chain reuse tested,
   check:wiring/surface/config/silence + lint + typecheck + full suite green.
 
-## M4 — Reference app hardening + deploy story · *weeks 14–17*
+## M4 — Reference app hardening + deploy story · *weeks 14–17* · **STATUS: done ✅ (exec)**
 
 - `connect` v1 (email adapter to production quality), `memory` (engagement scope)
 - **Case entity** (with `memory`): a long-lived engagement that runs attach to —

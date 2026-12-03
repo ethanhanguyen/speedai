@@ -1,0 +1,100 @@
+# Speed AI full stack (M4): console + durable worker + Postgres (+ the DBOS
+# system store on the same instance) + MinIO for the S3 artifacts driver.
+#   docker compose --env-file .env.example up -d
+# Everything deploy-specific (DSNs, credentials, ports, providers) comes from
+# the environment — see .env.example and docs/deploy.md.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      APP_PASSWORD: ${SPEEDAI_APP_PASSWORD:?SPEEDAI_APP_PASSWORD required (the app role's password)}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres-init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # One-shot: migrations for every schema (audit, runtime, approval, memory) as
+  # the migration role. The worker/console never migrate.
+  bootstrap:
+    build: .
+    command: ["pnpm", "exec", "tsx", "scripts/bootstrap.ts"]
+    environment:
+      SPEEDAI_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/speedai
+      SPEEDAI_DBOS_SYSTEM_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/speedai_dbos_system
+      SPEEDAI_WORKSPACE_OVERRIDES: ${SPEEDAI_WORKSPACE_OVERRIDES:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER required}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD required}
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # One-shot: create the artifacts bucket MinIO is missing it.
+  minio-setup:
+    image: minio/mc:latest
+    command: ["sh", "-c", "mc alias set local http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD && mc mb --ignore-existing local/${MINIO_BUCKET:-speedai-artifacts}"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: "no"
+
+  worker:
+    build: .
+    environment:
+      SPEEDAI_DATABASE_URL: postgres://speedai_app:${SPEEDAI_APP_PASSWORD}@postgres:5432/speedai
+      SPEEDAI_DBOS_SYSTEM_URL: postgres://speedai_app:${SPEEDAI_APP_PASSWORD}@postgres:5432/speedai_dbos_system
+      SPEEDAI_WORKSPACE_OVERRIDES: ${SPEEDAI_WORKSPACE_OVERRIDES:-}
+      # Artifacts driver (s3 → MinIO; local → a volume-backed directory).
+      SPEEDAI_S3_ACCESS_KEY_ID: ${SPEEDAI_S3_ACCESS_KEY_ID:-}
+      SPEEDAI_S3_SECRET_ACCESS_KEY: ${SPEEDAI_S3_SECRET_ACCESS_KEY:-}
+      # Production email (IMAP) — leave the provider on "mock" for a zero-cost demo.
+      SPEEDAI_IMAP_PASSWORD: ${SPEEDAI_IMAP_PASSWORD:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      bootstrap:
+        condition: service_completed_successfully
+    volumes:
+      - artifacts:/app/.artifacts
+
+  console:
+    build: .
+    command: ["pnpm", "--filter", "@speedai-apps/console", "exec", "next", "start"]
+    ports:
+      - "${CONSOLE_PORT:-3100}:3100"
+    environment:
+      PORT: 3100
+      SPEEDAI_DATABASE_URL: postgres://speedai_app:${SPEEDAI_APP_PASSWORD}@postgres:5432/speedai
+      SPEEDAI_DBOS_SYSTEM_URL: postgres://speedai_app:${SPEEDAI_APP_PASSWORD}@postgres:5432/speedai_dbos_system
+      SPEEDAI_WORKSPACE_OVERRIDES: ${SPEEDAI_WORKSPACE_OVERRIDES:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      bootstrap:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
+  miniodata:
+  artifacts:
