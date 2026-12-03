@@ -9,7 +9,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "lint": "eslint .",
+    "lint": "NODE_OPTIONS=--max-old-space-size=8192 eslint .",
     "typecheck": "pnpm -r run typecheck",
     "test": "vitest run",
     "dev:inbox": "pnpm --filter @speedai-apps/inbox dev",
