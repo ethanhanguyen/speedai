@@ -67,7 +67,7 @@ happens after M2, the repo still stands (SDK slice + reference app + console).
   knip · check:wiring · check:silence all green; `pnpm dev:inbox` processes the seeded
   inbox end-to-end with zero external calls.
 
-## M2 — Approval + console v1 · *weeks 6–9* · **STATUS: M2a done ✅ · M2b next**
+## M2 — Approval + console v1 · *weeks 6–9* · **STATUS: done ✅ (M2a + M2b)**
 
 - `approval`: persistent queue, email/Slack delivery, decision audit
 - `console` v1: simple mode (queue, approvals, digest) + power mode (run history, replay)
@@ -93,6 +93,35 @@ happens after M2, the repo still stands (SDK slice + reference app + console).
   tables) · check:silence green. Restart-resume gate: request → SIGKILL mid-approval →
   fresh process → owner approves via email → run resumes and completes with the decision
   audited — 5× zero flakes. Zero-context owner test recorded in the task report.
+- ✅ Done (M2b exec): `packages/console-kit` — pure projections of the audit log
+  (`buildQueueCard`, `buildApprovalsCard`, `buildQualityCard`, `buildDigestView`,
+  `buildRunList`, `buildTrace`, `buildReplay` — all view models built from events,
+  no parallel state, no re-derived state) plus the simple/power React primitives and
+  the typed projection manifest: the machine-checkable surface contract that maps
+  every registry event type to the projections that render it. The console's API
+  types are derived (audit `EventPage`/`AuditEventRecord` + approval
+  `SubmitDecisionResult` + the projection view models) — zero hand-written API types.
+  `apps/console` (Next.js 16, Turbopack, Tailwind 4, TanStack Query): simple mode
+  (queue, approvals with inline approve/reject through the approval gateway's
+  `submitDecision` on the console channel, quality card with honest empty state
+  until M3, digest view), power mode (run list → trace viewer + replay player
+  step-through from the log, audit explorer with keyset paging and JSONL export).
+  One projection pass feeds all simple cards; route handlers log every request via
+  the pino helper. White-label by default: app name/accent come from
+  `settings.console.theme` (workspace-layer theming; dev demo renders "Acme
+  Operations"), `settings.console` carries every page size, refresh interval, scan
+  cap, port, and the audited actor. `check:surface` is real: cross-references the
+  registry against the manifest, fails uncovered public events, prints the
+  internal-only whitelist. New in config: `console` section (schema + load merge +
+  override layers) and the `SPEEDAI_WORKSPACE_OVERRIDES` env pass-through so
+  multi-process deployments share the workspace layer. Live acceptance: `pnpm
+  dev:console` boots embedded Postgres + the inbox app + the Next dev server;
+  cards project the running instance (9 tasks, 2 pending approvals), a console
+  decision was submitted live (`applied: true`, audited `approval.decision` with
+  channel "console"), trace/replay/explorer/export all read the same log. Gates:
+  lint · typecheck · 108 tests · knip · check:wiring · check:surface ·
+  check:silence green; `next build` clean (SDK packages externalized for the
+  durable-execution SDK's optional telemetry imports).
 
 ## M3 — Quality + cost · *weeks 10–13*
 
