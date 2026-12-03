@@ -18,6 +18,10 @@ const PayloadSchemas = {
   "task.intake": z.object({
     trigger: z.enum(["emailInbound", "webhook", "schedule", "manual"]),
     title: z.string().min(1),
+    // The workflow the task dispatches to (M3): the live sampler and drift monitor
+    // attribute runs per workflow through this field. Optional because the field
+    // was added after the registry existed; intake copies it from the task payload.
+    workflow: z.string().min(1).nullish(),
   }),
   "task.state": z.object({
     from: z.string().min(1),
@@ -205,7 +209,7 @@ export const EVENT_REGISTRY: Record<AuditEventType, EventRegistration> = {
     surface: "public",
   },
   "alert.raised": {
-    producers: ["packages/quality#drift-monitor (M3)"],
+    producers: ["packages/quality#drift-monitor (M3)", "packages/routing (budget monitor, M3)"],
     consumers: ["apps/console#quality-card (M2b)", "packages/approval#delivery (M2a)"],
     surface: "public",
   },

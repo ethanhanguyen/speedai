@@ -50,7 +50,14 @@ async function submitTask(deps: IntakeDeps, input: TaskInput): Promise<IntakeRes
     type: "task.intake",
     workspaceId: input.workspaceId,
     taskId,
-    payload: { trigger: input.trigger, title: input.title },
+    payload: {
+      trigger: input.trigger,
+      title: input.title,
+      // Workflow attribution for the quality sampler/drift monitor (M3): the
+      // dispatch convention puts the workflow name in the payload; when present
+      // it is copied onto the event so the log alone answers "which workflow".
+      ...(typeof payload["workflow"] === "string" && payload["workflow"].length > 0 ? { workflow: payload["workflow"] } : {}),
+    },
   };
   await emitEvent(deps.sql, deps.knobs.audit.batchSize, deps.log, event);
 
