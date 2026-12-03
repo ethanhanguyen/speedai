@@ -23,8 +23,7 @@ describe("dealflow tokens → grants", () => {
 
   it("renames the config slice key — the precedence chain must target the new pack", () => {
     expect(apply('settings.workflow["dealflow"] ?? {}')).toBe('settings.workflow["grants"] ?? {}');
-    expect(apply("workflow.dealflow.nextStepFor")).toBe("workflow.grants.nextStepFor");
-  });
+    expect(apply("workflow.dealflow.nextStepFor")).toBe("workflow.grants.nextStepFor");  });
 
   it("renames camelCase-embedded identifiers", () => {
     expect(apply("loadDealflowConfig(deps.settings)")).toBe("loadGrantsConfig(deps.settings)");
@@ -50,7 +49,7 @@ describe("dealflow tokens → grants", () => {
     const dealDesk = deriveNameForms("deal-desk");
     const apply = (text: string): string => applySubstitutions(text, tokens, dealDesk);
     expect(apply("dealflowGraders, dealflowScenarios")).toBe("dealDeskGraders, dealDeskScenarios");
-    expect(apply('settings.workflow["dealflow"]')).toBe('settings.workflow["deal-desk"]');
+    expect(apply('settings.workflow["dealflow"]')).toBe('settings.workflow["dealDesk"]');
     expect(apply('"dealflow-triage"')).toBe('"deal-desk-triage"');
   });
 });
@@ -116,7 +115,11 @@ describe("contracts tokens → ndas", () => {
     expect(substitute("submitContract(contractId)")).toBe("submitVendorPaper(vendorPaperId)");
     // Schema constants in a code position take the underscore form — asserted
     // in the source-aware test below.
-    expect(substitute('settings.workflow["contracts"]')).toBe('settings.workflow["vendor-papers"]');
+    // The slice key takes the camel form on BOTH sides (loader string via the
+    // paired quoted key, object keys via code context) — same form or
+    // overrides silently miss the slice.
+    expect(substitute('settings.workflow["contracts"]')).toBe('settings.workflow["vendorPapers"]');
+    // Workflow names are data-plane strings — kebab.
     expect(substitute('"contracts-review"')).toBe('"vendor-papers-review"');
   });
 

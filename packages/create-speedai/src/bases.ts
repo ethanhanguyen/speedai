@@ -12,6 +12,11 @@ export const BASE_PACKS: readonly BasePack[] = [
       { from: "Dealflow", target: "pascal" },
       { from: "dealflow", target: "kebab" },
       { from: "DEALFLOW", target: "scream" },
+      // Paired quoted key: the config slice key is written as a bracket string
+      // in the loader (settings.workflow["dealflow"]) and as an object key in
+      // overrides/tests ({ workflow: { dealflow: ... } }). Both must produce
+      // the SAME form — camel — or overrides silently miss the slice.
+      { from: '"dealflow"', target: "camel" },
     ],
   },
   {
@@ -25,11 +30,16 @@ export const BASE_PACKS: readonly BasePack[] = [
       { from: "Contract", target: "pascalSing", wordEndOnly: true },
       { from: "contract", target: "kebabSing", wordEndOnly: true },
       { from: "CONTRACT", target: "screamSing" },
-      // Paired quoted key: the scenario input record's key is written as an
-      // object literal in code (scenarios.ts `contract: {...}`) and read as a
-      // bracket string (testkit.ts `input["contract"]`). Both must produce the
-      // SAME form — the camel identifier form — so the pair stays wired.
+      // Paired quoted keys:
+      // - the scenario input record's key is written as an object literal in
+      //   code (scenarios.ts `contract: {...}`) and read as a bracket string
+      //   (testkit.ts `input["contract"]`) — both take the camel form;
+      // - the config slice key is written as a bracket string in the loader
+      //   (settings.workflow["contracts"]) and as an object key in overrides
+      //   and tests ({ workflow: { contracts: ... } }) — both take the camel
+      //   form, or overrides silently miss the slice.
       { from: '"contract"', target: "camelSing" },
+      { from: '"contracts"', target: "camel" },
     ],
   },
 ];
