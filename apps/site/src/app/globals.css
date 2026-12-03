@@ -1,0 +1,74 @@
+@import "tailwindcss";
+@source "../../../../packages/console-kit/src";
+
+/* Prose styling for the docs mirror (no typography plugin dependency). */
+.prose h1 {
+  font-size: 1.75rem;
+  font-weight: 700;
+  margin: 1.5rem 0 1rem;
+}
+.prose h2 {
+  font-size: 1.35rem;
+  font-weight: 650;
+  margin: 1.75rem 0 0.75rem;
+}
+.prose h3 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 1.25rem 0 0.5rem;
+}
+.prose p {
+  margin: 0.75rem 0;
+  line-height: 1.7;
+}
+.prose ul,
+.prose ol {
+  margin: 0.75rem 0;
+  padding-left: 1.5rem;
+  list-style: disc;
+}
+.prose ol {
+  list-style: decimal;
+}
+.prose li {
+  margin: 0.3rem 0;
+}
+.prose code {
+  background: var(--color-zinc-100);
+  border-radius: 0.25rem;
+  padding: 0.1rem 0.35rem;
+  font-size: 0.875em;
+}
+.prose pre {
+  background: var(--color-zinc-900);
+  color: var(--color-zinc-100);
+  border-radius: 0.5rem;
+  padding: 1rem;
+  overflow-x: auto;
+  margin: 1rem 0;
+}
+.prose pre code {
+  background: transparent;
+  padding: 0;
+}
+.prose a {
+  text-decoration: underline;
+}
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+  font-size: 0.925rem;
+}
+.prose th,
+.prose td {
+  border: 1px solid var(--color-zinc-300);
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+}
+.prose blockquote {
+  border-left: 3px solid var(--color-zinc-400);
+  padding-left: 1rem;
+  color: var(--color-zinc-600);
+  margin: 1rem 0;
+}
