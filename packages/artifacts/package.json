@@ -9,5 +9,22 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ai-sdk/provider": "4.0.40",
+    "@aws-sdk/client-s3": "^3.1184.0",
+    "@speedai/audit": "workspace:*",
+    "@speedai/config": "workspace:*",
+    "@speedai/runtime": "workspace:*",
+    "ai": "^7.0.187",
+    "mammoth": "^1.13.0",
+    "postgres": "^3.4.10",
+    "unpdf": "^2.2.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "jszip": "^3.10.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
   }
 }
