@@ -49,7 +49,7 @@ function Header(): React.ReactElement {
           href="https://app.speedaitech.com/scan"
           className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-amber-300"
         >
-          Free AI Profit Scan
+          Free Ground Truth Review
         </a>
       </div>
     </header>

@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+/* The scan is a reading surface, not an app shell: calm paper tones on screen,
+   clean black-on-white in print — the print view IS the "Save as PDF" path. */
+:root {
+  --scan-accent: #b45309;
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: white !important;
+    color: black !important;
+  }
+  .print-page {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+  .print-section {
+    break-inside: avoid;
+  }
+  a {
+    color: black !important;
+    text-decoration: none !important;
+  }
+}

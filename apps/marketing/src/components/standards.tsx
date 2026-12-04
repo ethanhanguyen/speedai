@@ -97,8 +97,8 @@ export function Standards(): React.ReactElement {
               our attendance: they’re built into the system itself.
             </p>
             <p className="mt-4 text-sm text-zinc-500">
-              Working in a regulated space? The Profit Scan is where we tell you plainly what we
-              can and can’t take on.
+              Working in a regulated space? The Ground Truth Review is where we tell you plainly
+              what we can and can’t take on.
             </p>
             <div className="mt-8 rounded-xl border border-zinc-800 bg-zinc-900/50 p-6">
               <p className="text-lg font-semibold text-zinc-100">

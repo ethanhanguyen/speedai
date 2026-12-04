@@ -21,6 +21,9 @@ COPY packages/memory/package.json packages/memory/
 COPY apps/inbox/package.json apps/inbox/
 COPY apps/console/package.json apps/console/
 COPY apps/site/package.json apps/site/
+COPY apps/marketing/package.json apps/marketing/
+COPY apps/scan/package.json apps/scan/
+COPY packages/scan-rubric/package.json packages/scan-rubric/
 COPY workflows/dealflow/package.json workflows/dealflow/
 COPY workflows/contracts/package.json workflows/contracts/
 RUN pnpm install --frozen-lockfile
@@ -34,6 +37,7 @@ COPY tsconfig.base.json tsconfig.json vitest.config.ts eslint.config.mjs ./
 
 # Next.js needs a build to serve production; the worker is plain TS.
 RUN pnpm --filter @speedai-apps/console exec next build
+RUN pnpm --filter @speedai-apps/scan exec next build
 
 # Default command: the durable worker. The console service overrides it.
 CMD ["pnpm", "--filter", "@speedai-apps/inbox", "exec", "tsx", "src/worker.ts"]

@@ -103,6 +103,27 @@ services:
       bootstrap:
         condition: service_completed_successfully
 
+  # Ground Truth Review (scan funnel): structural answers only — no client
+  # content. Its schema is migrated by bootstrap like every other store.
+  scan:
+    build: .
+    command: ["pnpm", "--filter", "@speedai-apps/scan", "exec", "next", "start"]
+    ports:
+      - "${SCAN_PORT:-3200}:3200"
+    environment:
+      PORT: 3200
+      SPEEDAI_DATABASE_URL: postgres://speedai_app:${SPEEDAI_APP_PASSWORD}@postgres:5432/speedai
+      SPEEDAI_DBOS_SYSTEM_URL: postgres://speedai_app:${SPEEDAI_APP_PASSWORD}@postgres:5432/speedai_dbos_system
+      SPEEDAI_WORKSPACE_OVERRIDES: ${SPEEDAI_WORKSPACE_OVERRIDES:-}
+      SPEEDAI_SCAN_SECRET: ${SPEEDAI_SCAN_SECRET:-}
+      SPEEDAI_SCAN_SMTP_URL: ${SPEEDAI_SCAN_SMTP_URL:-}
+      SPEEDAI_SCAN_POSTHOG_KEY: ${SPEEDAI_SCAN_POSTHOG_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      bootstrap:
+        condition: service_completed_successfully
+
 volumes:
   pgdata:
   artifactsdata:

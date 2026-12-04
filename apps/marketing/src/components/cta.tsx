@@ -11,8 +11,8 @@ export function CallToAction(): React.ReactElement {
             Find out where your business stands.
           </h2>
           <p className="mx-auto mt-5 max-w-2xl leading-relaxed text-zinc-400">
-            The Profit Scan is how we work from the first conversation: we look at how your work
-            actually flows, then hand you a map.
+            The Ground Truth Review is how we work from the first conversation: we look at how
+            your work actually flows, then hand you a map.
           </p>
           <ul className="mx-auto mt-8 max-w-2xl space-y-3 text-left text-zinc-300">
             <li>· Which of your processes are safe to automate now — and which aren’t, yet</li>
@@ -27,7 +27,7 @@ export function CallToAction(): React.ReactElement {
             href="https://app.speedaitech.com/scan"
             className="mt-10 inline-block rounded-lg bg-amber-400 px-8 py-3.5 text-sm font-semibold text-zinc-950 hover:bg-amber-300"
           >
-            Get Your Free AI Profit Scan
+            Get Your Free Ground Truth Review
           </a>
           <p className="mt-4 text-sm text-zinc-500">
             You keep the map either way. That’s the point of measuring before promising.

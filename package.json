@@ -15,6 +15,7 @@
     "dev:inbox": "pnpm --filter @speedai-apps/inbox dev",
     "harness:inbox": "pnpm --filter @speedai-apps/inbox harness",
     "dev:console": "pnpm --filter @speedai-apps/console dev",
+    "dev:scan": "pnpm --filter @speedai-apps/scan dev",
     "create:pack": "create-speedai",
     "harness:dealflow": "pnpm --filter @speedai-workflows/dealflow harness",
     "harness:contracts": "pnpm --filter @speedai-workflows/contracts harness",

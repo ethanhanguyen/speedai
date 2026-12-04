@@ -72,7 +72,7 @@ export function Hero(): React.ReactElement {
             href="https://app.speedaitech.com/scan"
             className="rounded-lg bg-amber-400 px-6 py-3 text-sm font-semibold text-zinc-950 hover:bg-amber-300"
           >
-            Get Your Free AI Profit Scan
+            Get Your Free Ground Truth Review
           </a>
           <a
             href="https://github.com/ethanhanguyen/speedai"

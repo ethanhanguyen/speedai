@@ -2,7 +2,7 @@
 
 // Section 03 — The Proof. Three receipts: the Dealroom teaser (with the
 // site's honesty about what the demo does and doesn't show), a sample
-// Profit Scan artifact, and the open-source operations layer.
+// Ground Truth Review artifact, and the open-source operations layer.
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 import { Reveal } from "./reveal";
@@ -60,7 +60,7 @@ export function Proof(): React.ReactElement {
               </p>
               <p className="mt-2 text-sm text-zinc-500">
                 It demonstrates two of the four standards — seeing why, and a human in command —
-                at page depth. The Profit Scan shows you the rest, on your own workflow.
+                at page depth. The Ground Truth Review shows you the rest, on your own workflow.
               </p>
               <a
                 href="https://app.speedaitech.com/dealroom"
@@ -78,7 +78,7 @@ export function Proof(): React.ReactElement {
           <div className="mt-20 grid gap-8 lg:grid-cols-2">
             <HoursRiskMap />
             <div>
-              <h3 className="text-2xl font-bold tracking-tight">What the Profit Scan produces</h3>
+              <h3 className="text-2xl font-bold tracking-tight">What the Ground Truth Review produces</h3>
               <p className="mt-3 leading-relaxed text-zinc-400">
                 Before we promise anything, we measure. The scan output is an{" "}
                 <strong className="text-zinc-200">Hours &amp; Risk Map</strong>: where your team’s
@@ -88,6 +88,7 @@ export function Proof(): React.ReactElement {
               <ul className="mt-6 space-y-3 text-sm text-zinc-400">
                 <li>· Methodology shown — you can see how every line was produced</li>
                 <li>· Exclusions stated — what the scan didn’t look at, and why</li>
+                <li>· A Defensibility Score — five dimensions, every derivation shown</li>
                 <li>· What-stays-human notes on every recommendation</li>
                 <li>· Yours to keep — it’s useful even if you never hire us</li>
               </ul>
@@ -268,7 +269,7 @@ function HoursRiskMap(): React.ReactElement {
     <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-5">
       <div className="mb-4 flex items-center justify-between">
         <p className="font-mono text-xs uppercase tracking-widest text-zinc-500">hours &amp; risk map — sample</p>
-        <p className="font-mono text-xs text-zinc-600">profit scan output</p>
+        <p className="font-mono text-xs text-zinc-600">ground truth review output</p>
       </div>
 
       <p className="text-sm font-semibold text-zinc-100">Where the hours actually go</p>

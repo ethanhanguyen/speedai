@@ -38,6 +38,7 @@ under 15 minutes on a clean machine, image pulls included).
 | `bootstrap` | one-shot migrations | audit + runtime + approval + memory schemas, run as the migration role; the worker/console never migrate |
 | `worker` | durable runs | inbox app (queue, approval gateway, quality passes, artifacts, memory); email adapter follows `connect.email.provider` (mock fixtures or production IMAP) |
 | `console` | owner console | both modes; projects the audit log read-only |
+| `scan` | Ground Truth Review funnel | structural answers only (no uploads); schema migrated by `bootstrap`; optional SMTP/PostHog via env |
 | `postgres` | two stores | `speedai` (app data) + `speedai_dbos_system` (durable-execution checkpoints), separate databases on one instance |
 | `artifacts` (+`artifacts-setup`) | artifact storage (rustfs, S3-compatible) | used when `artifacts.driver` is `s3`; the `local` driver uses a volume-backed `.artifacts` directory |
 
@@ -46,7 +47,8 @@ under 15 minutes on a clean machine, image pulls included).
 - **DSNs and secrets**: env only — `SPEEDAI_DATABASE_URL`,
   `SPEEDAI_DBOS_SYSTEM_URL`, `SPEEDAI_S3_ACCESS_KEY_ID`,
   `SPEEDAI_S3_SECRET_ACCESS_KEY`, `SPEEDAI_IMAP_PASSWORD`,
-  `SPEEDAI_ASR_API_KEY`. Never in config files; overrides carrying them are
+  `SPEEDAI_ASR_API_KEY`, `SPEEDAI_SCAN_SECRET`, `SPEEDAI_SCAN_SMTP_URL`,
+  `SPEEDAI_SCAN_POSTHOG_KEY`. Never in config files; overrides carrying them are
   rejected at load.
 - **Everything else** (SLAs, retry counts, budgets, prices, provider choices,
   the artifacts driver, the email provider, extraction model ids): typed zod
