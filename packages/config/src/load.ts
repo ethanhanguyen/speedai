@@ -1,7 +1,9 @@
 // loadSettings — the only sanctioned way to obtain settings.
 // Precedence: package defaults → env (secrets/DSNs only) → workspace → workflow.
 // Validation happens at load; errors name the offending path and the layer it came from.
-import { OverridesSchema, OPTIONAL_SECRET_ENV, SECRET_ENV, SettingsSchema, WORKSPACE_OVERRIDES_ENV, type ConfigChange, type LoadedSettings, type SettingsOverrides } from "./schema.ts";
+import { z } from "zod";
+import { OverridesSchema, OPTIONAL_SECRET_ENV, ScanSettingsSchema, SECRET_ENV, SettingsSchema, WORKSPACE_OVERRIDES_ENV, type ConfigChange, type LoadedSettings, type SettingsOverrides } from "./schema.ts";
+import { LOG_LEVELS, type LogLevel } from "./schema.ts";
 
 export interface LoadScope {
   /**
@@ -36,7 +38,6 @@ function rejectSecretsInOverrides(overrides: unknown, layer: Layer): void {
     ["artifacts", "deepgramApiKey", OPTIONAL_SECRET_ENV["artifacts.deepgramApiKey"]],
     ["connect", "imapPassword", OPTIONAL_SECRET_ENV["connect.imapPassword"]],
     ["scan", "smtpUrl", OPTIONAL_SECRET_ENV["scan.smtpUrl"]],
-    ["scan", "secret", OPTIONAL_SECRET_ENV["scan.secret"]],
     ["scan", "posthogKey", OPTIONAL_SECRET_ENV["scan.posthogKey"]],
   ];
   const sections = (overrides as Record<string, unknown>) as Record<string, unknown>;
@@ -441,4 +442,62 @@ function withOptionalSecrets(
     }
   }
   return result;
+}
+
+/**
+ * The stateless scan app loads ONLY its own section: no DSN exists in its
+ * deployment, and requiring one would force a fake value. Config still owns
+ * every env read (invariant 3) — this is the scan's sanctioned loader. The
+ * workspace-override env var is honored the same way loadSettings honors it.
+ * The signing key travels as an optional secret; the scan app enforces its
+ * presence at boot (refuses to start — tokens must survive worker restarts).
+ */
+export interface ScanOnlySettings {
+  scan: z.infer<typeof ScanSettingsSchema>;
+  log: { level: LogLevel };
+}
+
+export function loadScanSettings(scope: LoadScope = {}): { settings: ScanOnlySettings; changes: ConfigChange[] } {
+  const env = scope.env ?? process.env;
+  const changes: ConfigChange[] = [];
+
+  let rawWorkspace = scope.workspace;
+  if (rawWorkspace === undefined && typeof env[WORKSPACE_OVERRIDES_ENV] === "string" && env[WORKSPACE_OVERRIDES_ENV] !== "") {
+    try {
+      rawWorkspace = JSON.parse(env[WORKSPACE_OVERRIDES_ENV] ?? "") as SettingsOverrides;
+    } catch (err) {
+      throw new Error(`${WORKSPACE_OVERRIDES_ENV} is set but is not valid JSON — ${(err as Error).message}`);
+    }
+  }
+  rejectSecretsInOverrides(rawWorkspace, "workspace");
+
+  // Scan-only secret load: the required-secrets loader demands the DSNs, which
+  // no scan deployment carries. The scan reads its own three env names here —
+  // still inside packages/config (invariant 3).
+  const secrets: Record<string, string> = {};
+  for (const path of ["scan.smtpUrl", "scan.secret", "scan.posthogKey"] as const) {
+    const value = env[OPTIONAL_SECRET_ENV[path]];
+    if (typeof value === "string" && value.length > 0) {
+      secrets[path] = value;
+    }
+  }
+  const workspace = rawWorkspace === undefined ? undefined : parseOverrides(rawWorkspace, "workspace");
+  const scanMerged = mergeSection(workspace?.scan, undefined, changes, "scan");
+  const candidate = {
+    scan: withOptionalSecrets(scanMerged, secrets, ["scan.smtpUrl", "scan.secret", "scan.posthogKey"]),
+    log: { ...workspace?.log },
+  };
+  const ScanOnlySchema = z.object({ scan: ScanSettingsSchema, log: z.object({ level: z.enum(LOG_LEVELS) }).partial().optional() });
+  const result = ScanOnlySchema.safeParse(candidate);
+  if (!result.success) {
+    const details = result.error.issues
+      .map((issue) => `settings.${issue.path.join(".")}: ${issue.message} (source: merged settings)`)
+      .join("; ");
+    throw new Error(`Invalid settings — ${details}`);
+  }
+  const settings: ScanOnlySettings = {
+    scan: result.data.scan,
+    log: { level: result.data.log?.level ?? "info" },
+  };
+  return { settings, changes };
 }

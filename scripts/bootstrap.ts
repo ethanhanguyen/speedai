@@ -1,7 +1,6 @@
 // Bootstrap (M4 deploy): run every package's migrations as the migration role
 // and emit the default admin/workspace summary. Compose runs this once before
 // the worker/console start; the restricted app role never migrates.
-import { readFileSync } from "node:fs";
 import { connect, migrate, runMigrations } from "@speedai/audit";
 import { migrateApproval } from "@speedai/approval";
 import { createLogger, loadSettings } from "@speedai/config";
@@ -28,10 +27,6 @@ await runMigrations(adminSql, {
 });
 await migrateApproval(adminSql);
 await migrateMemory(adminSql);
-
-// The scan app ships its schema as a plain SQL file (apps/scan/src/server/migration.sql)
-// and neither migrates itself — bootstrap is the only runner, same invariant as above.
-await adminSql.unsafe(readFileSync(join(import.meta.dirname, "../apps/scan/src/server/migration.sql"), "utf8"));
 
 log.info({ workspace: settings.console.workspaceId }, "bootstrap complete — all schemas migrated; the default workspace is defined by settings (console.workspaceId), no seed row needed");
 process.exit(0);

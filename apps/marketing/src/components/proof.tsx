@@ -1,8 +1,8 @@
 "use client";
 
-// Section 03 — The Proof. Three receipts: the Dealroom teaser (with the
-// site's honesty about what the demo does and doesn't show), a sample
-// Ground Truth Review artifact, and the open-source operations layer.
+// Section 03 — The Proof. Three receipts: the retired Dealroom (and why a
+// closed demo failed our own standard), a sample Ground Truth Review artifact,
+// and the open-source operations layer.
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 import { Reveal } from "./reveal";
@@ -24,10 +24,12 @@ export function Proof(): React.ReactElement {
         <Reveal delay={0.05}>
           <div className="mt-12 grid gap-8 lg:grid-cols-2">
             <div>
-              <h3 className="text-2xl font-bold tracking-tight">The Dealroom</h3>
+              <h3 className="text-2xl font-bold tracking-tight">The Dealroom, retired on principle.</h3>
               <p className="mt-3 leading-relaxed text-zinc-400">
-                A live demonstration of how we build: a fictional company, a document set, and one
-                AI analysis you can check line by line.
+                Our live demo used to be a closed app: a fictional company, a document set, and one
+                AI analysis you could check line by line — behind a domain we controlled. That
+                contradicted the standard this page is built on. So we retired it. The demo is the
+                repo now: every claim below traces to code you can run yourself.
               </p>
               <ul className="mt-6 space-y-5 text-sm leading-relaxed">
                 <li>
@@ -54,19 +56,22 @@ export function Proof(): React.ReactElement {
                   </p>
                 </li>
               </ul>
-              <p className="mt-6 text-sm text-zinc-500">
-                The demo runs on a fictional data room — on purpose. That’s the only way we can
-                show you <em>everything</em>, including how the system handles doubt.
+              <p className="mt-2 text-sm text-zinc-500">
+                The demo ran on a fictional data room — on purpose. That’s the only way we can
+                show you <em>everything</em>, including how the system handles doubt. What it could
+                never show: its own source code. That was the tell.
               </p>
               <p className="mt-2 text-sm text-zinc-500">
-                It demonstrates two of the four standards — seeing why, and a human in command —
+                It demonstrated two of the four standards — seeing why, and a human in command —
                 at page depth. The Ground Truth Review shows you the rest, on your own workflow.
               </p>
               <a
-                href="https://app.speedaitech.com/dealroom"
+                href={REPO}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="mt-6 inline-block rounded-lg border border-zinc-700 px-5 py-2.5 text-sm font-medium hover:border-zinc-500"
               >
-                Watch the demo
+                Watch it in the open instead →
               </a>
             </div>
             <DealroomTeaser />

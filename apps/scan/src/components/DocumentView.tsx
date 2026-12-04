@@ -1,50 +1,15 @@
-// The Decision Document view — a reading surface with print CSS. "Save as PDF"
-// is the browser's print dialog; zero PDF dependencies, by plan.
-import Link from "next/link";
+// The Decision Document renderer — shared by the report page (client-facing)
+// and the deliver page (owner preview). Server-safe: no client hooks. The
+// print CSS in globals.css turns this into the "Save as PDF" path.
 import type { DecisionDocument, DimensionScore, WorkflowDefensibility } from "@speedai/scan-rubric";
-import { scanContext } from "../../../server/context.ts";
-import { getSession } from "../../../server/store.ts";
-import { PilotCta, PrintButton } from "../../../components/ReportActions";
 
-// Per-request data (token-verified session) — never cached.
-export const dynamic = "force-dynamic";
-
-export default async function ReportPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<{ t?: string }>;
-}): Promise<React.ReactElement> {
-  const { id } = await params;
-  const { t: token } = await searchParams;
-  const ctx = scanContext();
-  const sessionId = token === undefined ? null : ctx.tokens.verify(token);
-  const session = sessionId === null ? null : await getSession(ctx.db, id);
-  const document = (session?.document ?? null) as DecisionDocument | null;
-
-  if (session === null || document === null) {
-    return (
-      <main className="mx-auto max-w-3xl px-6 py-16">
-        <h1 className="text-2xl font-bold">No decision document here yet.</h1>
-        <p className="mt-2 text-stone-600">The scan exists, but no reviewed document is attached — finish the wizard or wait for the human review pass.</p>
-        <Link href="/" className="mt-6 inline-block text-sm text-amber-700 underline underline-offset-4">
-          back to the scan
-        </Link>
-      </main>
-    );
-  }
-
+export function DocumentView({ document }: { document: DecisionDocument }): React.ReactElement {
   return (
-    <main className="print-page mx-auto max-w-3xl px-6 py-12">
+    <div className="print-page mx-auto max-w-3xl px-6 py-12">
       <header>
         <p className="font-mono text-xs uppercase tracking-widest text-stone-400">ground truth review — decision document</p>
         <h1 className="mt-2 text-3xl font-bold tracking-tight">{document.triage.verdict === "not-yet" ? "Not yet — and here is exactly why" : "Your workflow, measured"}</h1>
         <p className="mt-3 text-sm leading-relaxed text-stone-600">{document.method}</p>
-        <div className="no-print mt-4 flex gap-3">
-          <PrintButton />
-          <PilotCta />
-        </div>
       </header>
 
       <Section title="1 · Verdict">
@@ -166,7 +131,7 @@ export default async function ReportPage({
       <p className="no-print mt-10 border-t border-stone-200 pt-6 text-xs text-stone-400">
         Generated deterministically from your answers by the published rubric — every derivation is in the open-source repo.
       </p>
-    </main>
+    </div>
   );
 }
 

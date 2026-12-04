@@ -11,7 +11,7 @@ import { captureClientEvent } from "../app/providers";
 import { QuestionField, toPayload } from "./QuestionField";
 
 type Values = Record<string, string | number>;
-type Step = "intro" | "stage1" | "verdict" | "stage2" | "submit";
+type Step = "intro" | "stage1" | "verdict" | "stage2" | "submit" | "submitted";
 
 const TOKEN_KEY = "speedai-scan-token";
 
@@ -37,14 +37,14 @@ export function Wizard(): React.ReactElement {
         if (!res.ok) {
           throw new Error(String(res.status));
         }
-        const data = (await res.json()) as { stage1: TriageInput | null; stage2: WorkflowDiagnosis[]; status: string };
+        const data = (await res.json()) as { state: { stage1: TriageInput | null; stage2: WorkflowDiagnosis[]; status: string } };
         setToken(t);
         window.localStorage.setItem(TOKEN_KEY, t);
-        if (data.stage1 !== null) {
-          setStage1(data.stage1);
-          setVerdict(triageVerdict(data.stage1));
-          setWorkflows(data.stage2 ?? []);
-          setStep(data.stage2.length > 0 ? "stage2" : "verdict");
+        if (data.state.stage1 !== null) {
+          setStage1(data.state.stage1);
+          setVerdict(triageVerdict(data.state.stage1));
+          setWorkflows(data.state.stage2 ?? []);
+          setStep(data.state.status !== "draft" ? "submitted" : data.state.stage2.length > 0 ? "stage2" : "verdict");
         }
       })
       .catch(() => {
@@ -119,10 +119,36 @@ export function Wizard(): React.ReactElement {
           onSaved={(saved) => {
             setWorkflows(saved);
           }}
+          onToken={(newToken) => {
+            setToken(newToken);
+            window.localStorage.setItem(TOKEN_KEY, newToken);
+          }}
           onBack={() => {
             setStep("verdict");
           }}
         />
+      )}
+      {step === "submitted" && (
+        <div className="rounded-xl border border-stone-300 bg-white p-5">
+          <p className="font-medium">Already submitted — a human is reading it.</p>
+          <p className="mt-1 text-sm text-stone-600">
+            The document arrives by email after the human review pass. One email, no sequences. To scan another workflow, start fresh.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              window.localStorage.removeItem(TOKEN_KEY);
+              setToken(null);
+              setStage1(null);
+              setVerdict(null);
+              setWorkflows([]);
+              setStep("intro");
+            }}
+            className="mt-3 rounded-lg border border-stone-300 px-5 py-2.5 text-sm font-medium hover:border-stone-500"
+          >
+            Start a new scan
+          </button>
+        </div>
       )}
       {error !== null && <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
     </div>
@@ -135,9 +161,9 @@ function Intro({ onStart }: { onStart: () => void }): React.ReactElement {
       <p className="font-mono text-xs uppercase tracking-widest text-stone-400">ground truth review</p>
       <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Measure one workflow before anyone promises you anything.</h1>
       <ul className="mt-6 space-y-3 text-stone-700">
-        <li>· <strong>Zero client content needed.</strong> No uploads, no documents, no names — structure only.</li>
+        <li>· <strong>Zero client content, and nothing is stored.</strong> No uploads, no documents, no names — structure only, and this tool keeps no copies of anything you enter.</li>
         <li>· <strong>~35 minutes total.</strong> That is the honest cost; stage 1 alone takes about five.</li>
-        <li>· What you get: an Hours &amp; Risk Map, a Defensibility Score with its derivation shown, a what-stays-human register, and a go/no-go frame.</li>
+        <li>· What you get: an Hours &amp; Risk Map, a Defensibility Score with its derivation shown, a what-stays-human register, and a go/no-go frame — after a human reads it.</li>
         <li>· Deterministic — a published rubric scores your answers, not an AI&apos;s opinion.</li>
       </ul>
       <button
@@ -225,12 +251,15 @@ function Stage2({
   workflows,
   token,
   onSaved,
+  onToken,
   onBack,
 }: {
   stage1: TriageInput;
   workflows: WorkflowDiagnosis[];
   token: string | null;
   onSaved: (saved: WorkflowDiagnosis[]) => void;
+  /** Every save re-signs the whole state — the client must track the newest token. */
+  onToken: (token: string) => void;
   onBack: () => void;
 }): React.ReactElement {
   const [editing, setEditing] = useState<number>(Math.min(workflows.length, DIAGNOSIS_WORKFLOW_LIMIT - 1));
@@ -249,9 +278,12 @@ function Stage2({
       });
       if (!res.ok) {
         setError(((await res.json()) as { error: string }).error);
+        return;
       }
+      const { token: newToken } = (await res.json()) as { token: string };
+      onToken(newToken);
     },
-    [token, onSaved],
+    [token, onSaved, onToken],
   );
 
   return (
@@ -377,6 +409,7 @@ function SubmitPanel({
   const [email, setEmail] = useState("");
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [confirmation, setConfirmation] = useState<{ emailed: { owner: boolean; client: boolean }; reportUrl: string } | null>(null);
 
   const submit = async (): Promise<void> => {
     onError(null);
@@ -395,13 +428,30 @@ function SubmitPanel({
       if (!res.ok) {
         throw new Error(((await res.json()) as { error: string }).error);
       }
-      const { reportUrl } = (await res.json()) as { reportUrl: string };
-      window.location.href = reportUrl;
+      const data = (await res.json()) as { status: string; emailed: { owner: boolean; client: boolean }; reportUrl: string };
+      setConfirmation({ emailed: data.emailed, reportUrl: data.reportUrl });
     } catch (err) {
       onError(err instanceof Error ? err.message : String(err));
       setBusy(false);
     }
   };
+
+  if (confirmation !== null) {
+    return (
+      <div className="w-full rounded-xl border border-stone-300 bg-white p-5">
+        <p className="font-medium">Received — a human is reading it.</p>
+        <p className="mt-1 text-sm text-stone-600">
+          {confirmation.emailed.client
+            ? `A receipt is on its way to ${email}. The document itself arrives only after the human review pass — one email, no sequences.`
+            : "Email delivery is not configured in this environment (stated, not silent). Your report link below is the live copy — it shows the under-review state until the review pass completes."}
+        </p>
+        <a href={confirmation.reportUrl} className="mt-3 inline-block text-sm text-amber-700 underline underline-offset-4">
+          Your receipt link
+        </a>
+        <p className="mt-3 text-xs text-stone-400">This browser link is your saved session — keep it if you want to revisit your answers.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full rounded-xl border border-stone-300 bg-white p-5">

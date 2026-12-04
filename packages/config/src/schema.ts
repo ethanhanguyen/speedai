@@ -464,25 +464,24 @@ export const ConnectSettingsSchema = z
 // Leaf validators without defaults — same reuse pattern as the other sections.
 const ScanLeafFields = {
   port: z.number().int().min(1).max(65_535),
-  rateLimitPerDay: z.number().int().min(1),
   notifyEmail: z.string().min(1),
   posthogHost: z.string().min(1),
 } as const;
 
 // Flat section: every knob is a top-level leaf, so the generic mergeSection
-// handles overrides. Secrets (smtpUrl, secret, posthogKey) are env-only.
+// handles overrides. The stateless scan holds NO server-side data: secret is
+// the resume-token signing key (env-only; the scan app refuses to start without
+// one — tokens must survive worker restarts), smtpUrl / posthogKey stay
+// optional (email off → submit says so; analytics off → dark).
 export const ScanSettingsSchema = z.strictObject({
-  /** Dev server port (deployment env carries DSNs/secrets only — ports are tuning). */
+  /** Dev server port (deployment env carries secrets only — ports are tuning). */
   port: ScanLeafFields.port.default(3200),
-  /** Submissions accepted per client IP per day — protects the human review budget. */
-  rateLimitPerDay: ScanLeafFields.rateLimitPerDay.default(20),
-  /** Where reviewed results are mailed from; unset in dev (no email, submissions logged). */
+  /** Where review notices and client confirmations are mailed from. */
   notifyEmail: ScanLeafFields.notifyEmail.optional(),
   /** PostHog project API host (the ingest host — the key is a secret, env-only). */
   posthogHost: ScanLeafFields.posthogHost.default("https://us.i.posthog.com"),
   // Optional secrets, env-only (see OPTIONAL_SECRET_ENV).
   smtpUrl: z.string().min(1).optional(),
-  /** HMAC key for resume tokens; unset → an ephemeral per-process key (dev only). */
   secret: z.string().min(1).optional(),
   posthogKey: z.string().min(1).optional(),
 });
@@ -598,7 +597,6 @@ export const OverridesSchema = z.strictObject({
   }).optional(),
   scan: z.strictObject({
     port: ScanLeafFields.port.optional(),
-    rateLimitPerDay: ScanLeafFields.rateLimitPerDay.optional(),
     notifyEmail: ScanLeafFields.notifyEmail.optional(),
     posthogHost: ScanLeafFields.posthogHost.optional(),
   }).optional(),

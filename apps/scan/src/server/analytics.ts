@@ -4,13 +4,13 @@
 // when no key is configured — a deployment that skips analytics skips all of it,
 // stated, not silent.
 import { PostHog } from "posthog-node";
-import type { Settings } from "@speedai/config";
+import type { ScanOnlySettings } from "@speedai/config";
 
 type ServerScanEvent = "doc_generated" | "doc_shared";
 
 let client: PostHog | null = null;
 
-function posthog(settings: Settings): PostHog | null {
+function posthog(settings: ScanOnlySettings): PostHog | null {
   if (settings.scan.posthogKey === undefined) {
     return null;
   }
@@ -18,7 +18,7 @@ function posthog(settings: Settings): PostHog | null {
   return client;
 }
 
-export async function captureServerEvent(settings: Settings, distinctId: string, event: ServerScanEvent, props: Record<string, unknown>): Promise<void> {
+export async function captureServerEvent(settings: ScanOnlySettings, distinctId: string, event: ServerScanEvent, props: Record<string, unknown>): Promise<void> {
   const ph = posthog(settings);
   if (ph === null) {
     return;
