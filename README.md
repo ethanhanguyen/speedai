@@ -65,7 +65,8 @@ packages/                SDK — the control plane
 apps/
   console/               The owner console (simple + power modes)
   inbox/                 REFERENCE APP — a complete, deployable inbox manager
-  site/                  speedaitech.com
+  site/                  Platform site + docs mirror (docs.speedaitech.com)
+  marketing/             The services site — speedaitech.com (deploy: apps/marketing/deploy.md)
 
 workflows/               Workflow packs, each with its own quality harness
   dealflow/              VC deal-flow triage

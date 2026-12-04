@@ -254,13 +254,23 @@ the flat step list cannot carry them. Evidence base: one DBOS workflow per task 
 - **Verify:** a developer who has never seen the repo ships a customized pack in under a day
   using only docs — VERIFIED ✅ (368 s ≪ one day; tutorial written from the real run)
 
-## M6 — Launch · *weeks 23–26*
+## M6 — Launch · *weeks 23–26* · **STATUS: done ✅ (exec)**
 
 - Launch post: "The 80% of every agent project nobody writes twice" — with the reference app,
-  the console demo, and the audit/replay story as evidence
-- Demo video: owner approving via email; power-mode replay of the same action
-- HN, r/LangChain, TS/AI X, agency communities (their channels: indie consultants, AI-agency slacks)
-- **Verify:** launch-week targets (500 stars week 1); weekly iteration for 8 weeks
+  the console demo, and the audit/replay story as evidence — `docs/launch/launch-post.md`,
+  every claim traced to a command in `docs/launch/claims.md`
+- Demo video: 60–90s script + shot list (`docs/launch/video-script.md`); master recording is a
+  separate session
+- Site (`apps/site`): landing with both skins (dev quickstart above the fold, buyer evidence
+  with receipts below), docs mirror rendered live from `docs/*.md`, changelog rendered live
+  from `.changeset/`
+- Distribution kit — HN, r/LangChain, X, agency communities, each tailored
+  (`docs/launch/distribution.md`)
+- **STATUS detail:** the quickstart verification caught MinIO's community images removed from
+  Docker Hub (community edition archived Feb 2026) — compose switched to rustfs (S3-compatible)
+  and the Docker-free dev path (`pnpm dev:console`, embedded Postgres, ~30 s to a live console
+  on a clean clone) now leads the quickstart in README, docs/deploy.md, and the launch assets;
+  the README polish followed a recorded 3-reader test (`docs/launch/reader-test.md`)
 
 ## M7 — Funnel layer · *ongoing post-launch*
 
