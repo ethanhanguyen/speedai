@@ -5,7 +5,7 @@
 import { loadScanSettings, type ScanOnlySettings } from "@speedai/config";
 import { TokenCodec } from "./token.ts";
 
-export interface ScanContext {
+interface ScanContext {
   readonly settings: ScanOnlySettings;
   readonly tokens: TokenCodec;
 }

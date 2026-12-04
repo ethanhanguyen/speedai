@@ -8,7 +8,7 @@ import type { ScanOnlySettings } from "@speedai/config";
 import { createLogger } from "@speedai/config";
 import type { DecisionDocument } from "@speedai/scan-rubric";
 
-export interface MailTargets {
+interface MailTargets {
   /** The owner mailbox (from) — also the review queue. */
   readonly notifyEmail: string;
   /** The client's address, once submitted. */
