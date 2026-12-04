@@ -17,6 +17,7 @@ and synthetic data is disclosed wherever the claim touches it.
 | Customized pack shipped in 368 s from clean clone | `docs/pack-author-tutorial.md` (commit `1d81b70`) | ⚠️ accepted from the M5c recorded run |
 | Every SLA/retry/budget/price lives in typed config; model ids priced in config | `pnpm check:config` | ✅ run in this session |
 | Quickstart steps work on a clean clone | fresh-clone timed run | ✅ see task report |
+| The Ground Truth Review (the scan on the website) is open source and stateless — every score derives from the published rubric, and the tool stores nothing: answers travel in signed tokens, email is the only delivery | `docs/scan-rubric.md` · `apps/scan` · `pnpm --filter @speedai-apps/scan dev` | ✅ 2026-12-04 — live at app.speedaitech.com/scan; the closed-source funnel app was retired the same day (see `docs/decisions/adr-funnel-open-source.md`) |
 
 Notes:
 - Numbers are re-derivable by anyone with the repo; publish with the commit
