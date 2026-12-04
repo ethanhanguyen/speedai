@@ -15,3 +15,8 @@ CREATE TABLE IF NOT EXISTS scan.sessions (
   document jsonb
 );
 CREATE INDEX IF NOT EXISTS sessions_ip_hash_idx ON scan.sessions (ip_hash, created_at);
+
+-- Same lock-down pattern as audit/runtime: the restricted app role gets exactly
+-- the rights the scan app needs — the migration role keeps ownership.
+GRANT USAGE ON SCHEMA scan TO speedai_app;
+GRANT SELECT, INSERT, UPDATE ON scan.sessions TO speedai_app;

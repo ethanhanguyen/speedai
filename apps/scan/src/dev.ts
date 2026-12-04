@@ -29,7 +29,16 @@ async function main(): Promise<void> {
 
   const next = spawn("npx", ["next", "dev", "-p", String(settings.scan.port)], {
     cwd: join(import.meta.dirname, ".."),
-    env: { ...process.env, SPEEDAI_DATABASE_URL: settings.db.url, SPEEDAI_DBOS_SYSTEM_URL: settings.db.dbosSystemUrl },
+    env: {
+      ...process.env,
+      SPEEDAI_DATABASE_URL: settings.db.url,
+      SPEEDAI_DBOS_SYSTEM_URL: settings.db.dbosSystemUrl,
+      // Dev signing key for resume tokens: next dev renders routes in separate
+      // worker processes, so the no-secret ephemeral key (per-process random)
+      // would verify in one worker and fail in another. Production supplies
+      // SPEEDAI_SCAN_SECRET via the environment (deploy.md).
+      SPEEDAI_SCAN_SECRET: "scan-dev-only-signing-key",
+    },
     stdio: ["inherit", "pipe", "pipe"],
   });
   next.stdout.on("data", (chunk: Buffer) => {

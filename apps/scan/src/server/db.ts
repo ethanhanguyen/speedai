@@ -4,7 +4,7 @@
 // scripts/bootstrap.ts reads from disk as the admin role (deploy.md invariant:
 // apps never migrate). db.test.ts enforces the two never drift apart.
 import { drizzle } from "drizzle-orm/postgres-js";
-import { boolean, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { pgSchema, boolean, jsonb, text, timestamp } from "drizzle-orm/pg-core";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
@@ -22,9 +22,20 @@ CREATE TABLE IF NOT EXISTS scan.sessions (
   document jsonb
 );
 CREATE INDEX IF NOT EXISTS sessions_ip_hash_idx ON scan.sessions (ip_hash, created_at);
+
+-- Same lock-down pattern as audit/runtime: the restricted app role gets exactly
+-- the rights the scan app needs — the migration role keeps ownership.
+GRANT USAGE ON SCHEMA scan TO speedai_app;
+GRANT SELECT, INSERT, UPDATE ON scan.sessions TO speedai_app;
 `;
 
-export const scanSessions = pgTable("scan.sessions", {
+// pgSchema("scan") is load-bearing: passing "scan.sessions" to pgTable would
+// emit the single quoted identifier "scan.sessions" (dot inside the quotes) and
+// Postgres would look for a table literally named that in public. The schema
+// object is internal — the table carries the qualification.
+const scanSchema = pgSchema("scan");
+
+export const scanSessions = scanSchema.table("sessions", {
   id: text("id").primaryKey(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

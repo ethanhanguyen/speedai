@@ -6,6 +6,9 @@ import { scanContext } from "../../../server/context.ts";
 import { getSession } from "../../../server/store.ts";
 import { PilotCta, PrintButton } from "../../../components/ReportActions";
 
+// Per-request data (token-verified session) — never cached.
+export const dynamic = "force-dynamic";
+
 export default async function ReportPage({
   params,
   searchParams,
