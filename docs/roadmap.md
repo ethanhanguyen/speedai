@@ -278,6 +278,16 @@ the flat step list cannot carry them. Evidence base: one DBOS workflow per task 
   ("what your 80% costs to build badly"), pilot-intake path
 - **Verify:** 10+ qualified inbound conversations; 3+ agency case studies
 
+## M8 — Open verification · *post-launch*
+
+- The four standards as published checklists (`docs/standards.md`) — what we build, how you
+  verify it, what stays human; the services site links each promise here
+- A reproducible verification path a third party can run (checklist + harness commands +
+  pinned commits) — the honest prerequisite for any "verified" mark: open and falsifiable,
+  never self-issued
+- **Verify:** an outsider can take the checklist, run the commands at a pinned commit, and
+  reproduce every "how you verify it" item without our help
+
 ## Principles of sequencing
 
 1. **Spine before surface.** Runtime + audit before console polish; approval before quality.

@@ -7,6 +7,11 @@
 
 [Website](https://speedaitech.com) · [Docs](./docs) · [Quickstart](#quickstart)
 
+> **Running a business, not building agents?** We build production-ready AI systems for
+> legal and professional-services teams on this platform — see
+> [speedaitech.com](https://speedaitech.com) and the
+> [four standards as published checklists](./docs/standards.md).
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-blue.svg)](https://www.typescriptlang.org/)
 [![Status: Early build in public](https://img.shields.io/badge/status-early%20build%20in%20public-orange.svg)](./docs/roadmap.md)
@@ -117,6 +122,7 @@ pnpm create speedai           # scaffold a customized workflow pack (~6 min, tim
 | [Vision & positioning](./docs/vision.md) | The 80% problem, who builds on Speed AI, what success means |
 | [Architecture](./docs/architecture.md) | System shape, the durable-execution decision, multi-tenancy, data model |
 | [Modules](./docs/modules.md) | Specs: runtime, audit, approval, quality, routing, memory, connect, console-kit |
+| [Standards checklists](./docs/standards.md) | The four production standards as checklists — what we build, how you verify it, what stays human |
 | [Workflows](./docs/workflows.md) | Workflow packs and their quality harnesses |
 | [Roadmap](./docs/roadmap.md) | Milestones, cut-lines, current status |
 | [Launch](./docs/launch/launch-post.md) | The launch post — every claim traced to a command |
