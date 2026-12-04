@@ -1,0 +1,8 @@
+# Builds apps/marketing into a container and pushes it to Artifact Registry.
+# Invoked by scripts/deploy-marketing.sh with the repo root as the source and
+# build context (the Dockerfile copies only what it needs).
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "apps/marketing/Dockerfile", "-t", "${_IMAGE}", "."]
+images:
+  - "${_IMAGE}"

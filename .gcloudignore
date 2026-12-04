@@ -1,0 +1,16 @@
+# Keeps the Cloud Build source upload small: only what the marketing image
+# needs (repo manifests + apps/marketing). Heavy build outputs stay local.
+node_modules/**
+apps/*/node_modules/**
+packages/*/node_modules/**
+workflows/*/node_modules/**
+.git/**
+apps/*/.next/**
+apps/site/.next/**
+workflows/contracts/.artifacts/**
+runs/**
+dist/**
+build/**
+coverage/**
+/Dockerfile
+/docker-compose.yml
