@@ -1,0 +1,9 @@
+# Builds apps/scan into a container and pushes it to Artifact Registry.
+# Invoked by scripts/deploy-scan.sh with the repo root as the source and build
+# context (the Dockerfile copies only what it needs). Same deploy path as the
+# marketing site: Cloud Build does the builds — no local Docker anywhere.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "apps/scan/Dockerfile", "-t", "${_IMAGE}", "."]
+images:
+  - "${_IMAGE}"
