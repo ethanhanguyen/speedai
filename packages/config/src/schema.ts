@@ -459,6 +459,34 @@ export const ConnectSettingsSchema = z
     }
   });
 
+// ---------------------------------------------------------------- scan (Ground Truth Review) --
+
+// Leaf validators without defaults — same reuse pattern as the other sections.
+const ScanLeafFields = {
+  port: z.number().int().min(1).max(65_535),
+  rateLimitPerDay: z.number().int().min(1),
+  notifyEmail: z.string().min(1),
+  posthogHost: z.string().min(1),
+} as const;
+
+// Flat section: every knob is a top-level leaf, so the generic mergeSection
+// handles overrides. Secrets (smtpUrl, secret, posthogKey) are env-only.
+export const ScanSettingsSchema = z.strictObject({
+  /** Dev server port (deployment env carries DSNs/secrets only — ports are tuning). */
+  port: ScanLeafFields.port.default(3200),
+  /** Submissions accepted per client IP per day — protects the human review budget. */
+  rateLimitPerDay: ScanLeafFields.rateLimitPerDay.default(20),
+  /** Where reviewed results are mailed from; unset in dev (no email, submissions logged). */
+  notifyEmail: ScanLeafFields.notifyEmail.optional(),
+  /** PostHog project API host (the ingest host — the key is a secret, env-only). */
+  posthogHost: ScanLeafFields.posthogHost.default("https://us.i.posthog.com"),
+  // Optional secrets, env-only (see OPTIONAL_SECRET_ENV).
+  smtpUrl: z.string().min(1).optional(),
+  /** HMAC key for resume tokens; unset → an ephemeral per-process key (dev only). */
+  secret: z.string().min(1).optional(),
+  posthogKey: z.string().min(1).optional(),
+});
+
 export const SettingsSchema = z.object({
   db: DbSettingsSchema,
   log: LogSettingsSchema,
@@ -470,6 +498,7 @@ export const SettingsSchema = z.object({
   routing: RoutingSettingsSchema.prefault({}),
   artifacts: ArtifactsSettingsSchema.prefault({}),
   connect: ConnectSettingsSchema.prefault({}),
+  scan: ScanSettingsSchema.prefault({}),
   workflow: WorkflowSettingsSchema.prefault({}),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -567,6 +596,12 @@ export const OverridesSchema = z.strictObject({
       imap: ConnectLeafFields.email.shape.imap,
     }).optional(),
   }).optional(),
+  scan: z.strictObject({
+    port: ScanLeafFields.port.optional(),
+    rateLimitPerDay: ScanLeafFields.rateLimitPerDay.optional(),
+    notifyEmail: ScanLeafFields.notifyEmail.optional(),
+    posthogHost: ScanLeafFields.posthogHost.optional(),
+  }).optional(),
 });
 export type SettingsOverrides = z.infer<typeof OverridesSchema>;
 
@@ -594,6 +629,9 @@ export const OPTIONAL_SECRET_ENV = {
   "artifacts.s3SecretAccessKey": "SPEEDAI_S3_SECRET_ACCESS_KEY",
   "artifacts.deepgramApiKey": "SPEEDAI_ASR_API_KEY",
   "connect.imapPassword": "SPEEDAI_IMAP_PASSWORD",
+  "scan.smtpUrl": "SPEEDAI_SCAN_SMTP_URL",
+  "scan.secret": "SPEEDAI_SCAN_SECRET",
+  "scan.posthogKey": "SPEEDAI_SCAN_POSTHOG_KEY",
 } as const satisfies Record<string, string>;
 export type OptionalSecretPath = keyof typeof OPTIONAL_SECRET_ENV;
 

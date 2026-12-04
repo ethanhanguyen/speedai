@@ -35,6 +35,9 @@ function rejectSecretsInOverrides(overrides: unknown, layer: Layer): void {
     ["artifacts", "s3SecretAccessKey", OPTIONAL_SECRET_ENV["artifacts.s3SecretAccessKey"]],
     ["artifacts", "deepgramApiKey", OPTIONAL_SECRET_ENV["artifacts.deepgramApiKey"]],
     ["connect", "imapPassword", OPTIONAL_SECRET_ENV["connect.imapPassword"]],
+    ["scan", "smtpUrl", OPTIONAL_SECRET_ENV["scan.smtpUrl"]],
+    ["scan", "secret", OPTIONAL_SECRET_ENV["scan.secret"]],
+    ["scan", "posthogKey", OPTIONAL_SECRET_ENV["scan.posthogKey"]],
   ];
   const sections = (overrides as Record<string, unknown>) as Record<string, unknown>;
   for (const [section, key, envVar] of SECRET_OVERRIDE_PATHS) {
@@ -406,6 +409,11 @@ export function loadSettings(scope: LoadScope = {}): LoadedSettings {
     routing: mergeRouting(workspace?.routing, workflow?.routing, changes),
     artifacts: withOptionalSecrets(artifactsMerged, secrets, ["artifacts.s3AccessKeyId", "artifacts.s3SecretAccessKey", "artifacts.deepgramApiKey"]),
     connect: withOptionalSecrets(connectMerged, secrets, ["connect.imapPassword"]),
+    scan: withOptionalSecrets(mergeSection(workspace?.scan, workflow?.scan, changes, "scan"), secrets, [
+      "scan.smtpUrl",
+      "scan.secret",
+      "scan.posthogKey",
+    ]),
     workflow: mergeWorkflow(workspace?.workflow, workflow?.workflow, changes),  };
 
   const result = SettingsSchema.safeParse(candidate);
