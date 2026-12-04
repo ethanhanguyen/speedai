@@ -63,7 +63,6 @@ export function Reality(): React.ReactElement {
     offset: ["start start", "end end"],
   });
   const [beat, setBeat] = useState(0);
-  const [typedBeat, setTypedBeat] = useState(-1);
 
   useMotionValueEvent(scrollYProgress, "change", (progress) => {
     if (progress >= CLOSE_THRESHOLD) {
@@ -89,12 +88,7 @@ export function Reality(): React.ReactElement {
               01 / The reality
             </p>
             {beat < BEATS.length && current ? (
-              <BeatView
-                key={beat}
-                beat={current}
-                onTyped={() => setTypedBeat(beat)}
-                typed={typedBeat === beat}
-              />
+              <BeatView key={beat} beat={current} />
             ) : (
               <CloseView />
             )}
@@ -106,16 +100,9 @@ export function Reality(): React.ReactElement {
   );
 }
 
-function BeatView({
-  beat,
-  onTyped,
-  typed,
-}: {
-  beat: Beat;
-  onTyped: () => void;
-  typed: boolean;
-}): React.ReactElement {
+function BeatView({ beat }: { beat: Beat }): React.ReactElement {
   const questionRef = useRef<HTMLSpanElement | null>(null);
+  const [typed, setTyped] = useState(false);
 
   useEffect(() => {
     const el = questionRef.current;
@@ -127,13 +114,15 @@ function BeatView({
       typeSpeed: 30,
       showCursor: true,
       cursorChar: "▍",
-      onComplete: onTyped,
+      onComplete: () => setTyped(true),
     });
     return () => {
       typedInstance.destroy();
     };
-    // Retype on every beat change; onTyped identity is stable per render.
-  }, [beat, onTyped]);
+    // Type once per beat. `typed` lives here (not in the parent): a parent
+    // state update would re-render BeatView with a fresh onComplete closure,
+    // re-run this effect and wipe-and-retype the question.
+  }, [beat]);
 
   return (
     <div className="pt-10">
