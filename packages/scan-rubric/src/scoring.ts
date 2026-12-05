@@ -1,9 +1,21 @@
 // Deterministic scoring — the rubric is code, testable like any code. No model,
 // no chatbot: identical inputs always produce identical outputs (brand requirement).
 // Every score's derivation is stated in prose so the output document can show
-// its method, not just its number.
+// its method, not just its number. All weights and thresholds live in
+// taxonomy.ts as stated constants — no inline numerals here.
 import type { TriageInput, WorkflowDiagnosis } from "./schema.ts";
-import { ANNUALIZATION_WEEKS, DEFENSIBILITY_AUTOMATE_MINIMUM, DEFENSIBILITY_PILOT_MINIMUM } from "./taxonomy.ts";
+import {
+  ANNUALIZATION_WEEKS,
+  DEFENSIBILITY_AUTOMATE_MINIMUM,
+  DEFENSIBILITY_PILOT_MINIMUM,
+  STEPS_GATE_BANDS,
+  STEPS_GATE_FLOOR,
+  TRIAGE_FIT_MIN,
+  TRIAGE_HOURS_BANDS,
+  TRIAGE_HOURS_FLOOR,
+  TRIAGE_PARTIAL_MIN,
+  TRIAGE_WEIGHTS,
+} from "./taxonomy.ts";
 
 export const DEFENSIBILITY_DIMENSIONS = ["traceability", "gateCoverage", "errorDetection", "containment", "reversibility"] as const;
 export type DefensibilityDimension = (typeof DEFENSIBILITY_DIMENSIONS)[number];
@@ -31,25 +43,25 @@ export interface TriageVerdict {
   readonly reasons: readonly string[];
 }
 
-const RULES_SCORE: Record<TriageInput["rules"], ScoreLevel> = { none: 0, partial: 2, most: 4 };
-const RULES_SCORE_DIAG: Record<WorkflowDiagnosis["rulesWritable"], ScoreLevel> = { none: 0, partial: 2, most: 4 };
-const DETECTION_SCORE: Record<WorkflowDiagnosis["errorDetection"], ScoreLevel> = {
+/** The written-rules scale, shared by triage and the per-workflow diagnosis. */
+export const RULES_STATE_SCORE: Record<"none" | "partial" | "most", ScoreLevel> = { none: 0, partial: 2, most: 4 };
+export const DETECTION_SCORE: Record<WorkflowDiagnosis["errorDetection"], ScoreLevel> = {
   "never-caught": 0,
   "caught-late": 2,
   "caught-by-client": 1,
   "caught-in-review": 4,
 };
-const REVERSIBILITY_SCORE: Record<WorkflowDiagnosis["reversibility"], ScoreLevel> = { easily: 4, "with-effort": 2, never: 0 };
-const ERROR_COST_WEIGHT: Record<WorkflowDiagnosis["errorCost"], ScoreLevel> = { low: 4, moderate: 2, severe: 0 };
+export const REVERSIBILITY_SCORE: Record<WorkflowDiagnosis["reversibility"], ScoreLevel> = { easily: 4, "with-effort": 2, never: 0 };
+export const ERROR_COST_WEIGHT: Record<WorkflowDiagnosis["errorCost"], ScoreLevel> = { low: 4, moderate: 2, severe: 0 };
 
 /** Stage-1 triage: a fast, honest read — 0–100, dominated by rules and authority. */
 export function triageVerdict(triage: TriageInput): TriageVerdict {
   const reasons: string[] = [];
-  let score = 0;
-  score += RULES_SCORE[triage.rules] * 5; // rules carry half the fit signal
-  score += triage.authority === "rules-decide" ? 20 : triage.authority === "human-exceptions" ? 10 : 0;
-  score += triage.consequence === "advisory" ? 15 : 5;
-  score += triage.weeklyHours >= 20 ? 15 : triage.weeklyHours >= 5 ? 8 : 3;
+  const score =
+    TRIAGE_WEIGHTS.rulesPoints[triage.rules] +
+    TRIAGE_WEIGHTS.authorityPoints[triage.authority] +
+    TRIAGE_WEIGHTS.consequencePoints[triage.consequence] +
+    hoursBandPoints(triage.weeklyHours);
 
   let verdict: TriageVerdict["verdict"] = "fit";
   if (triage.rules === "none" && triage.authority === "human-always" && triage.consequence === "binding") {
@@ -57,10 +69,10 @@ export function triageVerdict(triage: TriageInput): TriageVerdict {
     reasons.push(
       "binding decisions, no written rules, and every call needs a human sign-off — automating this today would hide judgment, not record it",
     );
-  } else if (score < 40) {
+  } else if (score < TRIAGE_PARTIAL_MIN) {
     verdict = "not-yet";
     reasons.push("the structural preconditions (written rules, bounded authority) are not in place yet");
-  } else if (score < 65) {
+  } else if (score < TRIAGE_FIT_MIN) {
     verdict = "partial";
     reasons.push("some of the workflow is rule-shaped; the scan will show which part");
   } else {
@@ -75,7 +87,7 @@ export function defensibility(workflow: WorkflowDiagnosis): WorkflowDefensibilit
   const dimensions: DimensionScore[] = [
     {
       dimension: "traceability",
-      score: hasSystem ? RULES_SCORE_DIAG[workflow.rulesWritable] : 0,
+      score: hasSystem ? RULES_STATE_SCORE[workflow.rulesWritable] : 0,
       note: hasSystem
         ? `rules state: ${workflow.rulesWritable}; system of record: ${workflow.systemOfRecord}`
         : "no system of record identified — outputs cannot be traced to a rule",
@@ -83,7 +95,7 @@ export function defensibility(workflow: WorkflowDiagnosis): WorkflowDefensibilit
     {
       dimension: "gateCoverage",
       // Authority lives in the triage; a workflow with many unreviewed steps scores lower.
-      score: clamp((RULES_SCORE_DIAG[workflow.rulesWritable] + stepsGatePenalty(workflow.steps)) / 2),
+      score: clamp((RULES_STATE_SCORE[workflow.rulesWritable] + stepsGateScore(workflow.steps)) / 2),
       note: `${workflow.steps} steps; gates exist where a review catches an output before it binds`,
     },
     { dimension: "errorDetection", score: DETECTION_SCORE[workflow.errorDetection], note: `wrong outputs are: ${workflow.errorDetection}` },
@@ -110,11 +122,23 @@ export function hoursRisk(workflow: WorkflowDiagnosis): { hoursPerWeek: number; 
   return { hoursPerWeek: round1(hoursPerWeek), annualHours: round1(hoursPerWeek * ANNUALIZATION_WEEKS) };
 }
 
-function stepsGatePenalty(steps: number): ScoreLevel {
-  if (steps <= 5) return 4;
-  if (steps <= 10) return 3;
-  if (steps <= 20) return 2;
-  return 1;
+/** Step-count gate band: the stated bands from the published rubric. */
+export function stepsGateScore(steps: number): ScoreLevel {
+  for (const band of STEPS_GATE_BANDS) {
+    if (steps <= band.maxSteps) {
+      return band.score as ScoreLevel;
+    }
+  }
+  return STEPS_GATE_FLOOR as ScoreLevel;
+}
+
+function hoursBandPoints(weeklyHours: number): number {
+  for (const band of TRIAGE_HOURS_BANDS) {
+    if (weeklyHours >= band.minHours) {
+      return band.points;
+    }
+  }
+  return TRIAGE_HOURS_FLOOR;
 }
 
 function clamp(value: number): ScoreLevel {

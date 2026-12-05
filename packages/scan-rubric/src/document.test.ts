@@ -72,4 +72,39 @@ describe("buildDecisionDocument", () => {
     expect(doc.taxonomy.length).toBeGreaterThanOrEqual(5);
     expect(doc.taxonomy.map((m) => m.id)).toContain("hours_returned");
   });
+
+  it("stamps the rubric version — a delivered document stays reproducible", () => {
+    expect(doc.rubricVersion).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+
+  it("reconciles triage with the per-workflow calls", () => {
+    const automateReady: WorkflowDiagnosis = {
+      ...workflow,
+      errorCost: "low",
+      errorDetection: "caught-in-review",
+      rulesWritable: "most",
+      steps: 4,
+    };
+    const weakWorkflow: WorkflowDiagnosis = { ...workflow, errorDetection: "never-caught", reversibility: "never" };
+    // fit triage + a pilot-ready workflow → aligned
+    const aligned = buildDecisionDocument({
+      triage: { ...triage, rules: "most", authority: "rules-decide", consequence: "advisory" },
+      workflows: [automateReady],
+    });
+    expect(aligned.triage.verdict).toBe("fit");
+    expect(aligned.reconciliation.status).toBe("aligned");
+    // fit triage + nothing clears the bar → the gap is in the workflows
+    const ready = buildDecisionDocument({
+      triage: { ...triage, rules: "most", authority: "rules-decide", consequence: "advisory" },
+      workflows: [weakWorkflow],
+    });
+    expect(ready.reconciliation.status).toBe("practice-ready-workflows-not");
+    expect(ready.reconciliation.statement).toContain("workflows");
+    const lagging = buildDecisionDocument({
+      triage: { ...triage, rules: "none", authority: "human-always", weeklyHours: 2 },
+      workflows: [automateReady],
+    });
+    expect(lagging.triage.verdict).toBe("not-yet");
+    expect(lagging.reconciliation.status).toBe("workflows-ready-practice-not");
+  });
 });

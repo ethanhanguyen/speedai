@@ -24,11 +24,12 @@ function transport(settings: ScanOnlySettings): Transporter | null {
   return createTransport(settings.scan.smtpUrl);
 }
 
-/** Owner review notice: the document inline (readable text) + the deliver link. */
+/** Owner review notice: the document inline (readable text) + findings preview + the deliver link. */
 export async function sendReviewNotice(
   settings: ScanOnlySettings,
   targets: Pick<MailTargets, "notifyEmail" | "origin">,
   document: DecisionDocument,
+  findings: readonly { readonly id: string; readonly severity: string; readonly statement: string }[],
   deliverUrl: string,
 ): Promise<boolean> {
   const log = createLogger(settings, { workspaceId: "scan" });
@@ -48,9 +49,16 @@ export async function sendReviewNotice(
       (w) => `- ${w.workflow}: defensibility ${w.total}/20 — ${w.verdict}`,
     ),
     "",
-    `Deliver to the client (this click emails ${document.humanRegister.length > 0 ? "their" : "the"} copy): ${deliverUrl}`,
+    `Reconciliation: ${document.reconciliation.statement}`,
     "",
-    "If anything in this document looks wrong, it came from the client's answers — the derivation is printed next to every number.",
+    findings.length > 0
+      ? "Review checks (a preview — the deliver page is authoritative):"
+      : "Review checks: none — the answers are internally consistent. Still read the document: you are the pass.",
+    ...findings.map((f) => `- [${f.severity}] ${f.statement}`),
+    "",
+    `Deliver to the client (this click emails their copy): ${deliverUrl}`,
+    "",
+    "If anything in this document looks wrong, it came from the client's answers — the derivation is printed next to every number, and a corrected scan can be started from the deliver page.",
   ];
   await mailer.sendMail({
     from: targets.notifyEmail,
@@ -58,7 +66,7 @@ export async function sendReviewNotice(
     subject: `Ground Truth Review — ${document.hoursRiskMap.rows[0]?.workflow ?? "workflow"} (in review)`,
     text: lines.join("\n"),
   });
-  log.info("scan: review notice sent");
+  log.info({ findings: findings.length }, "scan: review notice sent");
   return true;
 }
 

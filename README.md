@@ -70,6 +70,7 @@ packages/                SDK — the control plane
 apps/
   console/               The owner console (simple + power modes)
   inbox/                 REFERENCE APP — a complete, deployable inbox manager
+  scan/                  Ground Truth Review — the stateless scan funnel (app.speedaitech.com/scan)
   site/                  Platform site + docs mirror (docs.speedaitech.com)
   marketing/             The services site — speedaitech.com (deploy: apps/marketing/deploy.md)
 
@@ -123,6 +124,7 @@ pnpm create speedai           # scaffold a customized workflow pack (~6 min, tim
 | [Architecture](./docs/architecture.md) | System shape, the durable-execution decision, multi-tenancy, data model |
 | [Modules](./docs/modules.md) | Specs: runtime, audit, approval, quality, routing, memory, connect, console-kit |
 | [Standards checklists](./docs/standards.md) | The four production standards as checklists — what we build, how you verify it, what stays human |
+| [Ground Truth Review rubric](./docs/scan-rubric.md) | The published scoring rubric — questions, weights, caps, and the full sensitivity flip-map ([rubric-sensitivity.md](./docs/rubric-sensitivity.md)) |
 | [Workflows](./docs/workflows.md) | Workflow packs and their quality harnesses |
 | [Roadmap](./docs/roadmap.md) | Milestones, cut-lines, current status |
 | [Launch](./docs/launch/launch-post.md) | The launch post — every claim traced to a command |

@@ -22,6 +22,10 @@ export interface QuestionDef {
   readonly help: string;
   readonly kind: "single-choice" | "number" | "text";
   readonly options?: readonly QuestionOption[];
+  /** Bounds copied from the Zod schema — the wizard renders what the backend enforces. */
+  readonly min?: number;
+  readonly max?: number;
+  readonly maxLength?: number;
 }
 
 export const TRIAGE_QUESTIONS: readonly QuestionDef[] = [
@@ -29,7 +33,7 @@ export const TRIAGE_QUESTIONS: readonly QuestionDef[] = [
     kind: "single-choice",
     options: INDUSTRIES.map((value) => ({ value, label: label(value) })),
   }),
-  q("workflowName", "Name the workflow you came here about.", "One line, your words — e.g. \"intake for new matters\". No documents needed.", { kind: "text" }),
+  q("workflowName", "Name the workflow you came here about.", "One line, your words — e.g. \"intake for new matters\". No documents needed.", { kind: "text", maxLength: 120 }),
   q("weeklyHours", "Roughly how many staff hours does it consume per week?", "A guess is fine — the diagnosis stage counts properly.", { kind: "number" }),
   q(
     "consequence",
@@ -48,10 +52,10 @@ export const TRIAGE_QUESTIONS: readonly QuestionDef[] = [
 ] as const;
 
 export const DIAGNOSIS_QUESTIONS: readonly QuestionDef[] = [
-  q("trigger", "What starts a case?", "The event that puts work in motion — an email, a filing, a call.", { kind: "text" }),
-  q("steps", "How many distinct steps does a person perform?", "Count with a recent case if you can. Range: 1–100.", { kind: "number" }),
-  q("volumePerWeek", "How many cases per week?", "Average over a normal month.", { kind: "number" }),
-  q("minutesPerCase", "How many minutes does a typical case take?", "Hands-on time, end to end.", { kind: "number" }),
+  q("trigger", "What starts a case?", "The event that puts work in motion — an email, a filing, a call.", { kind: "text", maxLength: 500 }),
+  q("steps", "How many distinct steps does a person perform?", "Count with a recent case if you can. Range: 1–100.", { kind: "number", min: 1, max: 100 }),
+  q("volumePerWeek", "How many cases per week?", "Average over a normal month.", { kind: "number", min: 0, max: 100_000 }),
+  q("minutesPerCase", "How many minutes does a typical case take?", "Hands-on time, end to end.", { kind: "number", min: 1, max: 600 }),
   q("errorCost", "What does a wrong output cost?", "Severity of the worst realistic outcome of one bad output.", {
     kind: "single-choice",
     options: ERROR_COST.map((value) => ({ value, label: label(value) })),
@@ -60,7 +64,7 @@ export const DIAGNOSIS_QUESTIONS: readonly QuestionDef[] = [
     kind: "single-choice",
     options: RULES_STATE.map((value) => ({ value, label: label(value) })),
   }),
-  q("systemOfRecord", "Where do the inputs and outputs live?", "Email, practice management system, spreadsheets — name it in a few words.", { kind: "text" }),
+  q("systemOfRecord", "Where do the inputs and outputs live?", "Email, practice management system, spreadsheets — name it in a few words.", { kind: "text", maxLength: 200 }),
   q("errorDetection", "How does a wrong output get caught?", "The honest answer drives the whole error-detection dimension.", {
     kind: "single-choice",
     options: ERROR_DETECTION.map((value) => ({ value, label: label(value) })),
@@ -71,7 +75,7 @@ export const DIAGNOSIS_QUESTIONS: readonly QuestionDef[] = [
   }),
 ] as const;
 
-function q(id: string, prompt: string, help: string, extra: { kind: QuestionDef["kind"]; options?: readonly QuestionOption[] }): QuestionDef {
+function q(id: string, prompt: string, help: string, extra: { kind: QuestionDef["kind"]; options?: readonly QuestionOption[]; min?: number; max?: number; maxLength?: number }): QuestionDef {
   return { id, prompt, help, ...extra };
 }
 

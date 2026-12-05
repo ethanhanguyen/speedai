@@ -2,7 +2,7 @@
 // derivations and the boundary conditions the published rubric claims.
 import { describe, expect, it } from "vitest";
 import { defensibility, hoursRisk, triageVerdict, type DimensionScore } from "./scoring.ts";
-import type { ScanInput, TriageInput, WorkflowDiagnosis } from "./schema.ts";
+import type { TriageInput, WorkflowDiagnosis } from "./schema.ts";
 
 const triage: TriageInput = {
   industry: "legal",
@@ -25,9 +25,6 @@ const workflow: WorkflowDiagnosis = {
   errorDetection: "caught-in-review",
   reversibility: "easily",
 };
-
-const full: ScanInput = { triage, workflows: [workflow] };
-void full;
 
 describe("triageVerdict", () => {
   it("is deterministic", () => {
@@ -89,6 +86,19 @@ describe("defensibility", () => {
     expect(best.verdict).toBe("automate-pilot");
     const worst = defensibility({ ...workflow, errorDetection: "never-caught", reversibility: "never", rulesWritable: "none" });
     expect(worst.verdict).toBe("keep-human");
+  });
+
+  it("never-reversibility cannot reach automate-pilot — the stated double weight", () => {
+    const stuck = defensibility({
+      ...workflow,
+      errorCost: "low",
+      errorDetection: "caught-in-review",
+      rulesWritable: "most",
+      steps: 4,
+      reversibility: "never",
+    });
+    expect(stuck.total).toBeLessThanOrEqual(12);
+    expect(stuck.verdict).not.toBe("automate-pilot");
   });
 });
 

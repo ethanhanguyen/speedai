@@ -54,6 +54,9 @@ archive bucket.
   claim "we ask you to check" now covers the scan itself.
 - The Dealroom demo is retired on principle; its section points at the repo.
 - Funnel analytics are first-party-safe: structural events only (counts, not
-  content).
+  content). The consented rubric-calibration events (Phase E input side) extend
+  the same rule — derived, low-cardinality scores only (verdicts, band indices,
+  counts, rubric version); free text never ships in any event, and analytics
+  ids are random per submission, never derived from answers.
 - Anything needing persistence in the future (e.g., the Phase-E measured
   results) starts empty and gets its own design — nothing was carried over.

@@ -31,7 +31,8 @@ async function main(): Promise<void> {
     const text = chunk.toString();
     process.stdout.write(text);
     if (text.includes(NEXT_READY_MARKER)) {
-      console.log(`\nscan-dev: open http://localhost:${String(settings.scan.port)}/scan — the Ground Truth Review wizard`);
+      // CLI banner (dev entry only) — console.* is reserved out of app code.
+      process.stdout.write(`\nscan-dev: open http://localhost:${String(settings.scan.port)}/scan — the Ground Truth Review wizard\n`);
     }
   });
   next.stderr.on("data", (chunk: Buffer) => {
@@ -50,6 +51,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  console.error(err);
+  process.stderr.write(`${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`);
   process.exitCode = 1;
 });

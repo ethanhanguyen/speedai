@@ -35,7 +35,12 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
         <h1 className="text-2xl font-bold">Received — a human is reading it.</h1>
         <p className="mt-2 text-stone-600">
           Your Ground Truth Review goes through a human review pass before you see the document. It arrives by email from{" "}
-          <span className="font-mono text-sm">{ctx.settings.scan.notifyEmail ?? "info@speedaitech.com"}</span> — that pass is the point of the tool.
+          {ctx.settings.scan.notifyEmail !== undefined ? (
+            <span className="font-mono text-sm">{ctx.settings.scan.notifyEmail}</span>
+          ) : (
+            <span className="font-mono text-sm">the review mailbox configured for this deployment</span>
+          )}{" "}
+          — that pass is the point of the tool.
         </p>
         <p className="mt-2 text-sm text-stone-500">One email when it is ready. No sequences.</p>
         <Link href="/" className="mt-6 inline-block text-sm text-amber-700 underline underline-offset-4">

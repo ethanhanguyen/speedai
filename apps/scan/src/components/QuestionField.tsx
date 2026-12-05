@@ -44,7 +44,8 @@ export function QuestionField({
         ) : question.kind === "number" ? (
           <input
             type="number"
-            min={question.id === "steps" ? 1 : 0}
+            min={question.min}
+            max={question.max}
             inputMode="numeric"
             className="w-40 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm focus:border-amber-700 focus:outline-none"
             {...register(question.id, { required: "a number, even a rough one" })}
@@ -52,7 +53,7 @@ export function QuestionField({
         ) : (
           <input
             type="text"
-            maxLength={question.id === "trigger" ? 500 : 200}
+            maxLength={question.maxLength}
             className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm focus:border-amber-700 focus:outline-none"
             {...register(question.id, { required: "one line in your words" })}
           />

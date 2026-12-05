@@ -4,8 +4,9 @@
 // Everything structural is saved to the server behind a signed resume token the
 // moment a step completes — a closed tab never loses work. Screen one states
 // the two promises up front: zero client content, and the real time cost.
-import { TriageInputSchema, WorkflowDiagnosisSchema, TRIAGE_QUESTIONS, DIAGNOSIS_QUESTIONS, DIAGNOSIS_WORKFLOW_LIMIT, triageVerdict, type ScanInput, type TriageInput, type WorkflowDiagnosis } from "@speedai/scan-rubric";
-import { useCallback, useEffect, useState } from "react";
+// Correction sessions (?from=…) open prefilled from a prior scan.
+import { TriageInputSchema, WorkflowDiagnosisSchema, TRIAGE_QUESTIONS, DIAGNOSIS_QUESTIONS, DIAGNOSIS_WORKFLOW_LIMIT, triageVerdict, type TriageInput, type WorkflowDiagnosis } from "@speedai/scan-rubric";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { captureClientEvent } from "../app/providers";
 import { QuestionField, toPayload } from "./QuestionField";
@@ -15,6 +16,12 @@ type Step = "intro" | "stage1" | "verdict" | "stage2" | "submit" | "submitted";
 
 const TOKEN_KEY = "speedai-scan-token";
 
+interface ResumeState {
+  readonly stage1: TriageInput | null;
+  readonly stage2: WorkflowDiagnosis[];
+  readonly status: string;
+}
+
 export function Wizard(): React.ReactElement {
   const [step, setStep] = useState<Step>("intro");
   const [token, setToken] = useState<string | null>(null);
@@ -23,32 +30,51 @@ export function Wizard(): React.ReactElement {
   const [workflows, setWorkflows] = useState<WorkflowDiagnosis[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [resuming, setResuming] = useState(true);
+  const [resumeFailed, setResumeFailed] = useState(false);
+  const [correction, setCorrection] = useState(false);
 
-  // Resume: URL token wins over localStorage; a saved stage-1 jumps straight
-  // back to the verdict, a saved stage-2 to the deep-dive.
+  // Resume (URL token wins over localStorage) or correction (?from= mints a
+  // fresh prefilled draft). A failed resume is stated to the user, never a
+  // silent reset.
   useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get("t") ?? window.localStorage.getItem(TOKEN_KEY);
-    if (t === null) {
+    const params = new URLSearchParams(window.location.search);
+    const from = params.get("from");
+    const t = params.get("t") ?? window.localStorage.getItem(TOKEN_KEY);
+    if (from === null && t === null) {
       setResuming(false);
       return;
     }
-    fetch(`/api/scan?token=${encodeURIComponent(t)}`)
+    const init =
+      from !== null
+        ? fetch("/api/scan", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ from }),
+          })
+            .then(async (res) => {
+              if (!res.ok) {
+                throw new Error(((await res.json()) as { error: string }).error);
+              }
+              const { token: fresh } = (await res.json()) as { token: string };
+              setToken(fresh);
+              window.localStorage.setItem(TOKEN_KEY, fresh);
+              setCorrection(true);
+              // Drop the prior session's token from the URL — it is a live credential.
+              window.history.replaceState(null, "", window.location.pathname);
+              return fetch(`/api/scan?token=${encodeURIComponent(fresh)}`);
+            })
+        : fetch(`/api/scan?token=${encodeURIComponent(t ?? "")}`);
+    init
       .then(async (res) => {
         if (!res.ok) {
           throw new Error(String(res.status));
         }
-        const data = (await res.json()) as { state: { stage1: TriageInput | null; stage2: WorkflowDiagnosis[]; status: string } };
-        setToken(t);
-        window.localStorage.setItem(TOKEN_KEY, t);
-        if (data.state.stage1 !== null) {
-          setStage1(data.state.stage1);
-          setVerdict(triageVerdict(data.state.stage1));
-          setWorkflows(data.state.stage2 ?? []);
-          setStep(data.state.status !== "draft" ? "submitted" : data.state.stage2.length > 0 ? "stage2" : "verdict");
-        }
+        const data = (await res.json()) as { state: ResumeState };
+        applyState(data.state, setStage1, setVerdict, setWorkflows, setStep);
       })
       .catch(() => {
         window.localStorage.removeItem(TOKEN_KEY);
+        setResumeFailed(true);
       })
       .finally(() => {
         setResuming(false);
@@ -93,11 +119,17 @@ export function Wizard(): React.ReactElement {
 
   return (
     <div>
+      {resumeFailed && step === "intro" && (
+        <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          Couldn&apos;t resume the saved session — it may be from an older version or incomplete. Starting fresh; the server never stored anything to lose.
+        </p>
+      )}
       {step === "intro" && <Intro onStart={start} />}
       {step === "stage1" && <Stage1Form initial={stage1} onDone={finishStage1} />}
       {step === "verdict" && verdict !== null && stage1 !== null && (
         <VerdictScreen
           verdict={verdict}
+          correction={correction}
           onContinue={() => {
             setStep("stage2");
           }}
@@ -107,15 +139,16 @@ export function Wizard(): React.ReactElement {
             setStage1(null);
             setVerdict(null);
             setWorkflows([]);
+            setCorrection(false);
             setStep("intro");
           }}
         />
       )}
       {step === "stage2" && stage1 !== null && (
         <Stage2
-          stage1={stage1}
           workflows={workflows}
           token={token}
+          correction={correction}
           onSaved={(saved) => {
             setWorkflows(saved);
           }}
@@ -125,6 +158,9 @@ export function Wizard(): React.ReactElement {
           }}
           onBack={() => {
             setStep("verdict");
+          }}
+          onEditTriage={() => {
+            setStep("stage1");
           }}
         />
       )}
@@ -142,6 +178,7 @@ export function Wizard(): React.ReactElement {
               setStage1(null);
               setVerdict(null);
               setWorkflows([]);
+              setCorrection(false);
               setStep("intro");
             }}
             className="mt-3 rounded-lg border border-stone-300 px-5 py-2.5 text-sm font-medium hover:border-stone-500"
@@ -155,11 +192,28 @@ export function Wizard(): React.ReactElement {
   );
 }
 
+/** Shared by resume and correction — one place decides which screen a saved state opens on. */
+function applyState(
+  state: ResumeState,
+  setStage1: (stage1: TriageInput) => void,
+  setVerdict: (verdict: ReturnType<typeof triageVerdict>) => void,
+  setWorkflows: (workflows: WorkflowDiagnosis[]) => void,
+  setStep: (step: Step) => void,
+): void {
+  if (state.stage1 === null) {
+    return;
+  }
+  setStage1(state.stage1);
+  setVerdict(triageVerdict(state.stage1));
+  setWorkflows(state.stage2 ?? []);
+  setStep(state.status !== "draft" ? "submitted" : state.stage2.length > 0 ? "stage2" : "verdict");
+}
+
 function Intro({ onStart }: { onStart: () => void }): React.ReactElement {
   return (
     <div>
       <p className="font-mono text-xs uppercase tracking-widest text-stone-400">ground truth review</p>
-      <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Measure one workflow before anyone promises you anything.</h1>
+      <h1 className="mt-2 text-3xl font-bold tracking-tight">Measure one workflow before anyone promises you anything.</h1>
       <ul className="mt-6 space-y-3 text-stone-700">
         <li>· <strong>Zero client content, and nothing is stored.</strong> No uploads, no documents, no names — structure only, and this tool keeps no copies of anything you enter.</li>
         <li>· <strong>~35 minutes total.</strong> That is the honest cost; stage 1 alone takes about five.</li>
@@ -209,10 +263,12 @@ function Stage1Form({ initial, onDone }: { initial: TriageInput | null; onDone: 
 
 function VerdictScreen({
   verdict,
+  correction,
   onContinue,
   onReset,
 }: {
   verdict: ReturnType<typeof triageVerdict>;
+  correction: boolean;
   onContinue: () => void;
   onReset: () => void;
 }): React.ReactElement {
@@ -220,6 +276,7 @@ function VerdictScreen({
   return (
     <div>
       <h2 className="text-2xl font-bold tracking-tight">Stage 1 verdict — {verdict.verdict}</h2>
+      {correction && <p className="mt-2 text-sm text-amber-700">Correction session — the triage answers are prefilled from the earlier scan.</p>}
       <div className={`mt-4 rounded-xl border p-5 ${tone}`}>
         <p className="font-mono text-xs uppercase tracking-widest text-stone-500">fit score {verdict.fitScore}/100</p>
         <ul className="mt-2 space-y-1 text-sm text-stone-700">
@@ -247,20 +304,22 @@ function VerdictScreen({
 }
 
 function Stage2({
-  stage1,
   workflows,
   token,
+  correction,
   onSaved,
   onToken,
   onBack,
+  onEditTriage,
 }: {
-  stage1: TriageInput;
   workflows: WorkflowDiagnosis[];
   token: string | null;
+  correction: boolean;
   onSaved: (saved: WorkflowDiagnosis[]) => void;
   /** Every save re-signs the whole state — the client must track the newest token. */
   onToken: (token: string) => void;
   onBack: () => void;
+  onEditTriage: () => void;
 }): React.ReactElement {
   const [editing, setEditing] = useState<number>(Math.min(workflows.length, DIAGNOSIS_WORKFLOW_LIMIT - 1));
   const [error, setError] = useState<string | null>(null);
@@ -289,9 +348,18 @@ function Stage2({
   return (
     <div>
       <h2 className="text-2xl font-bold tracking-tight">Stage 2 — the workflow deep-dive</h2>
+      {correction && (
+        <p className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          Correction session — the earlier answers are prefilled. Edit what&apos;s wrong, then submit again: a new review email replaces the old one
+          (delete the old email once the new arrives — its deliver link stays live until then).
+        </p>
+      )}
       <p className="mt-1 text-sm text-stone-500">
         Still zero client content: counts, minutes, and where things live. About ten minutes per workflow, up to {DIAGNOSIS_WORKFLOW_LIMIT}.
       </p>
+      <button type="button" onClick={onEditTriage} className="mt-2 text-sm text-stone-500 underline underline-offset-4">
+        edit the stage-1 triage answers
+      </button>
       {workflows.map((wf, i) => (
         <div key={`${wf.name}-${String(i)}`} className="mt-4 rounded-xl border border-stone-200 bg-white p-4">
           <p className="font-medium">{wf.name}</p>
@@ -319,7 +387,7 @@ function Stage2({
             next[editing] = wf;
             void persist(next.filter(Boolean));
             setEditing(-1);
-            captureClientEvent("stage2_complete", { workflow: wf.name, index: editing });
+            captureClientEvent("stage2_complete", { index: editing });
           }}
           onCancel={() => {
             setEditing(-1);
@@ -339,9 +407,7 @@ function Stage2({
               + Add another workflow
             </button>
           )}
-          {workflows.length > 0 && (
-            <SubmitPanel stage1={stage1} workflows={workflows} token={token} onError={setError} />
-          )}
+          {workflows.length > 0 && <SubmitPanel token={token} onError={setError} />}
           <button type="button" onClick={onBack} className="text-sm text-stone-500 underline underline-offset-4">
             back to the verdict
           </button>
@@ -396,13 +462,9 @@ function WorkflowForm({
 }
 
 function SubmitPanel({
-  stage1,
-  workflows,
   token,
   onError,
 }: {
-  stage1: TriageInput;
-  workflows: WorkflowDiagnosis[];
   token: string | null;
   onError: (message: string | null) => void;
 }): React.ReactElement {
@@ -410,6 +472,7 @@ function SubmitPanel({
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmation, setConfirmation] = useState<{ emailed: { owner: boolean; client: boolean }; reportUrl: string } | null>(null);
+  const websiteRef = useRef<HTMLInputElement>(null);
 
   const submit = async (): Promise<void> => {
     onError(null);
@@ -419,17 +482,17 @@ function SubmitPanel({
     }
     setBusy(true);
     try {
-      const input: ScanInput = { triage: stage1, workflows };
       const res = await fetch("/api/scan/submit", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token, input, email, consent, website: "" }),
+        // The server scores the token's saved state — the answers are not sent here.
+        body: JSON.stringify({ token, email, consent, website: websiteRef.current?.value ?? "" }),
       });
       if (!res.ok) {
         throw new Error(((await res.json()) as { error: string }).error);
       }
       const data = (await res.json()) as { status: string; emailed: { owner: boolean; client: boolean }; reportUrl: string };
-      setConfirmation({ emailed: data.emailed, reportUrl: data.reportUrl });
+      setConfirmation({ emailed: data.emailed, reportUrl: data.reportUrl ?? "" });
     } catch (err) {
       onError(err instanceof Error ? err.message : String(err));
       setBusy(false);
@@ -443,12 +506,14 @@ function SubmitPanel({
         <p className="mt-1 text-sm text-stone-600">
           {confirmation.emailed.client
             ? `A receipt is on its way to ${email}. The document itself arrives only after the human review pass — one email, no sequences.`
-            : "Email delivery is not configured in this environment (stated, not silent). Your report link below is the live copy — it shows the under-review state until the review pass completes."}
+            : "Email delivery is not configured in this environment (stated, not silent). Your receipt link below shows the under-review state — the reviewed document itself arrives only through the review email the owner receives."}
         </p>
-        <a href={confirmation.reportUrl} className="mt-3 inline-block text-sm text-amber-700 underline underline-offset-4">
-          Your receipt link
-        </a>
-        <p className="mt-3 text-xs text-stone-400">This browser link is your saved session — keep it if you want to revisit your answers.</p>
+        {confirmation.reportUrl !== "" && (
+          <a href={confirmation.reportUrl} className="mt-3 inline-block text-sm text-amber-700 underline underline-offset-4">
+            Your receipt link
+          </a>
+        )}
+        <p className="mt-3 text-xs text-stone-400">This link is a record of what you answered — it cannot be edited after submission; the reviewed document arrives by email only.</p>
       </div>
     );
   }
@@ -471,10 +536,11 @@ function SubmitPanel({
       />
       <label className="mt-3 flex items-start gap-3 text-sm text-stone-700">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 accent-amber-700" />
-        Consent: anonymized numbers from my scan may accumulate into the measured-results evidence base (never names, never content).
+        Consent: anonymized numbers from my scan may accumulate into the measured-results evidence base, and my scan&apos;s anonymous scores (never
+        names, never content) may feed the published rubric&apos;s calibration.
       </label>
-      {/* Honeypot: hidden from humans, irresistible to bots — filled forms are dropped server-side. */}
-      <input type="text" name="website" tabIndex={-1} autoComplete="off" value="" readOnly hidden aria-hidden="true" />
+      {/* Honeypot: hidden from humans, irresistible to bots — a filled field means a bot, and the server answers with a fake success and nothing else. */}
+      <input ref={websiteRef} type="text" name="website" tabIndex={-1} autoComplete="off" hidden aria-hidden="true" />
       <button type="button" disabled={busy || !consent} onClick={() => void submit()} className="mt-4 rounded-lg bg-amber-700 px-6 py-3 text-sm font-medium text-white hover:bg-amber-800 disabled:opacity-50">
         {busy ? "Submitting…" : "Submit for review"}
       </button>

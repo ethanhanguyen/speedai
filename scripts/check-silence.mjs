@@ -9,7 +9,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-const DOMAIN_PACKAGES = ["packages/audit", "packages/runtime", "packages/approval", "packages/quality", "packages/routing", "packages/config", "packages/connect", "packages/artifacts", "packages/memory", "packages/console-kit"];
+const DOMAIN_PACKAGES = ["packages/audit", "packages/runtime", "packages/approval", "packages/quality", "packages/routing", "packages/config", "packages/connect", "packages/artifacts", "packages/memory", "packages/console-kit", "packages/scan-rubric", "apps/scan"];
 const FAILURE_PATH_EVENTS = ["escalation.raised", "alert.raised"];
 
 const problems = [];
@@ -20,7 +20,7 @@ function listSourceFiles(dir) {
     const full = join(dir, entry);
     if (statSync(full).isDirectory()) {
       out.push(...listSourceFiles(full));
-    } else if (entry.endsWith(".ts") && !entry.endsWith(".test.ts")) {
+    } else if ((entry.endsWith(".ts") || entry.endsWith(".tsx")) && !entry.endsWith(".test.ts") && !entry.endsWith(".test.tsx")) {
       out.push(full);
     }
   }

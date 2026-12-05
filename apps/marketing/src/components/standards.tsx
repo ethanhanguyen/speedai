@@ -98,8 +98,34 @@ export function Standards(): React.ReactElement {
             </p>
             <p className="mt-4 text-sm text-zinc-500">
               Working in a regulated space? The Ground Truth Review is where we tell you plainly
-              what we can and can’t take on.
+              what we can and can&apos;t take on — and the tool that runs it is as inspectable as
+              everything else we ship:
             </p>
+            <div className="mt-6 rounded-xl border border-zinc-800 bg-zinc-900/50 p-6">
+              <p className="text-lg font-semibold text-zinc-100">The Ground Truth Review, in the open</p>
+              <ul className="mt-3 max-w-3xl space-y-1.5 text-sm text-zinc-400">
+                <li>· A published rubric scores your answers — deterministic code, no AI inference; identical answers always produce an identical document.</li>
+                <li>· Structure only: counts, minutes, states. No uploads, no documents, no names.</li>
+                <li>· Nothing is stored — answers travel in signed tokens; email is the only delivery.</li>
+                <li>· A human reads every document before you see it — and &ldquo;not yet&rdquo; is a real verdict that names exactly what is missing.</li>
+              </ul>
+              <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2">
+                <a
+                  href="https://app.speedaitech.com/scan"
+                  className="text-sm font-medium text-amber-400 underline underline-offset-4 hover:text-amber-300"
+                >
+                  Run the Ground Truth Review →
+                </a>
+                <a
+                  href="https://github.com/ethanhanguyen/speedai/blob/main/docs/scan-rubric.md"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-sm text-zinc-400 underline underline-offset-4 hover:text-zinc-200"
+                >
+                  Read the published rubric →
+                </a>
+              </div>
+            </div>
             <div className="mt-8 rounded-xl border border-zinc-800 bg-zinc-900/50 p-6">
               <p className="text-lg font-semibold text-zinc-100">
                 These aren’t our marketing. They’re our definition of done.

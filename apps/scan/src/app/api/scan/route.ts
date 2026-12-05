@@ -13,6 +13,8 @@ const CreateBodySchema = z.object({
   token: z.string().min(1).optional(),
   stage1: TriageInputSchema.optional(),
   stage2: z.array(WorkflowDiagnosisSchema).optional(),
+  /** Correction: mint a fresh draft prefilled from an existing session's answers. */
+  from: z.string().min(1).optional(),
 });
 
 export async function GET(request: NextRequest): Promise<Response> {
@@ -39,6 +41,17 @@ export async function POST(request: NextRequest): Promise<Response> {
   const log = createLogger(ctx.settings, { workspaceId: "scan" });
   try {
     const body = CreateBodySchema.parse(await request.json());
+    if (body.from !== undefined) {
+      // Correction path: the prior session's answers prefilled into a NEW draft
+      // token. The old session is untouched — stateless means no revocation, so
+      // supersession is a stated owner procedure, not a server action.
+      const prior = ctx.tokens.decode(body.from);
+      if (prior === null || prior.stage1 === undefined) {
+        return NextResponse.json({ error: "invalid source token" }, { status: 403 });
+      }
+      const token = ctx.tokens.encode({ v: 1, stage1: prior.stage1, stage2: prior.stage2 ?? [], status: "draft" });
+      return NextResponse.json({ token, correction: true });
+    }
     if (body.token === undefined && body.stage1 === undefined) {
       return NextResponse.json({ error: "stage1 required to create a session" }, { status: 400 });
     }

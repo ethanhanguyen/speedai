@@ -24,6 +24,7 @@
     "check:surface": "vitest run packages/console-kit/src/surface.check.test.ts",
     "check:config": "node scripts/check-config.mjs",
     "check:silence": "node scripts/check-silence.mjs",
+    "gen:rubric-docs": "tsx scripts/gen-rubric-docs.ts",
     "tsprune": "ts-prune -i 'vitest.config.ts'",
     "changeset": "changeset",
     "version-packages": "changeset version"

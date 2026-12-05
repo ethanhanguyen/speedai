@@ -3,11 +3,13 @@
 // OWNER gets the document + a deliver link (the review pass), the CLIENT gets a
 // receipt only. Nothing is stored — the deliver link's signed token carries all
 // the state, and its "reviewed" status exists only inside the owner's email.
+import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { createLogger } from "@speedai/config";
-import { ScanInputSchema } from "@speedai/scan-rubric";
-import { captureServerEvent, flushAnalytics } from "../../../../server/analytics.ts";
+import { reviewFindings, ScanInputSchema } from "@speedai/scan-rubric";
+import { FIT_BAND_SIZE, RUBRIC_VERSION } from "@speedai/scan-rubric";
+import { captureServerEvent, flushAnalytics, type DocGeneratedProps } from "../../../../server/analytics.ts";
 import { scanContext } from "../../../../server/context.ts";
 import { sendClientConfirmation, sendReviewNotice } from "../../../../server/email.ts";
 
@@ -16,8 +18,8 @@ const SubmitBodySchema = z.object({
   email: z.string().email(),
   /** Consent to accumulate anonymized measured results (Phase E evidence engine). */
   consent: z.boolean(),
-  /** Honeypot — real users never see it; bots that fill it get a fake success. */
-  website: z.string().max(0).optional(),
+  /** Honeypot — hidden from humans; a filled field means a bot: fake success, nothing sent. */
+  website: z.string().max(200).optional().default(""),
 });
 
 export async function POST(request: NextRequest): Promise<Response> {
@@ -25,6 +27,11 @@ export async function POST(request: NextRequest): Promise<Response> {
   const log = createLogger(ctx.settings, { workspaceId: "scan" });
   try {
     const body = SubmitBodySchema.parse(await request.json());
+    if (body.website.trim().length > 0) {
+      // The stated honeypot contract: bots get a success-looking response and
+      // nothing else happens — no document, no email, no event.
+      return NextResponse.json({ status: "ignored" });
+    }
     const state = ctx.tokens.decode(body.token);
     if (state === null || state.stage1 === undefined || state.stage2 === undefined || state.stage2.length === 0) {
       return NextResponse.json({ error: "incomplete session — finish both stages first" }, { status: 400 });
@@ -35,6 +42,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     const input = ScanInputSchema.parse({ triage: state.stage1, workflows: state.stage2 });
     const { buildDecisionDocument } = await import("@speedai/scan-rubric");
     const document = buildDecisionDocument(input);
+    const findings = reviewFindings(input);
 
     // The reviewed-status token is minted NOW and exists only inside the owner's
     // review email — possession of that email is the whole authorization model.
@@ -45,11 +53,31 @@ export async function POST(request: NextRequest): Promise<Response> {
       return NextResponse.json({ error: "scan: notifyEmail is not configured — set it via the workspace overrides (scan.notifyEmail)" }, { status: 503 });
     }
     const origin = request.nextUrl.origin;
-    const ownerEmailed = await sendReviewNotice(ctx.settings, { notifyEmail, origin }, document, `${origin}/deliver?t=${encodeURIComponent(reviewedToken)}`);
+    const ownerEmailed = await sendReviewNotice(ctx.settings, { notifyEmail, origin }, document, findings, `${origin}/deliver?t=${encodeURIComponent(reviewedToken)}`);
     const clientEmailed = await sendClientConfirmation(ctx.settings, { notifyEmail, clientEmail: body.email, origin });
 
-    await captureServerEvent(ctx.settings, reviewedToken.slice(0, 16), "doc_generated", { workflows: input.workflows.length });
-    await flushAnalytics();
+    // Structural events only. Without consent: counts. With consent: the
+    // derived score vector — verdicts and band indices, never free text.
+    const props: DocGeneratedProps = body.consent
+      ? {
+          workflows: input.workflows.length,
+          rubricVersion: RUBRIC_VERSION,
+          verdict: document.triage.verdict,
+          fitBand: Math.floor(document.triage.fitScore / FIT_BAND_SIZE),
+          findings: findings.length,
+          workflowScores: document.defensibility.perWorkflow.map((wf) => ({
+            verdict: wf.verdict,
+            defTotal: wf.total,
+            findings: findings.filter((f) => f.workflow === wf.workflow).length,
+          })),
+        }
+      : { workflows: input.workflows.length };
+    await captureServerEvent(ctx.settings, randomUUID(), "doc_generated", props);
+    await flushAnalytics(ctx.settings);
+    log.info(
+      { verdict: document.triage.verdict, workflows: input.workflows.length, findings: findings.length, consented: body.consent },
+      "scan: document generated — review pass queued",
+    );
     return NextResponse.json({
       status: "in-review",
       emailed: { owner: ownerEmailed, client: clientEmailed },

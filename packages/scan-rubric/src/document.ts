@@ -3,9 +3,16 @@
 // Score (stated derivation per dimension), What-stays-human register, and the
 // go/no-go frame with its method and caps shown. Everything is derived
 // deterministically from the answers; nothing is estimated that wasn't given.
-import { defensibility, hoursRisk, triageVerdict, type DimensionScore, type WorkflowDefensibility } from "./scoring.ts";
+import { defensibility, hoursRisk, triageVerdict, type DimensionScore, type TriageVerdict, type WorkflowDefensibility } from "./scoring.ts";
 import type { ScanInput } from "./schema.ts";
-import { ANNUALIZATION_WEEKS, DEFENSIBILITY_AUTOMATE_MINIMUM, DEFENSIBILITY_PILOT_MINIMUM, MEASUREMENT_TAXONOMY } from "./taxonomy.ts";
+import {
+  ANNUALIZATION_WEEKS,
+  DEFENSIBILITY_AUTOMATE_MINIMUM,
+  DEFENSIBILITY_PILOT_MINIMUM,
+  GATE_FLAG_MAX,
+  MEASUREMENT_TAXONOMY,
+  RUBRIC_VERSION,
+} from "./taxonomy.ts";
 
 export interface HoursRiskRow {
   readonly workflow: string;
@@ -28,7 +35,16 @@ export interface GoNoGoRow {
   readonly gates: readonly string[];
 }
 
+export interface Reconciliation {
+  /** How the practice-level and workflow-level calls relate. */
+  readonly status: "aligned" | "practice-ready-workflows-not" | "workflows-ready-practice-not";
+  /** The stated sentence naming the tension — or its absence. */
+  readonly statement: string;
+}
+
 export interface DecisionDocument {
+  /** Which rubric produced this document — the reproducibility stamp. */
+  readonly rubricVersion: string;
   readonly method: string;
   readonly triage: ReturnType<typeof triageVerdict>;
   readonly hoursRiskMap: {
@@ -41,6 +57,7 @@ export interface DecisionDocument {
     readonly pilotMinimum: number;
     readonly automateMinimum: number;
   };
+  readonly reconciliation: Reconciliation;
   readonly humanRegister: readonly HumanRegisterRow[];
   readonly goNoGo: {
     readonly rows: readonly GoNoGoRow[];
@@ -100,6 +117,7 @@ export function buildDecisionDocument(input: ScanInput): DecisionDocument {
   }));
 
   return {
+    rubricVersion: RUBRIC_VERSION,
     method: METHOD,
     triage,
     hoursRiskMap: {
@@ -108,6 +126,7 @@ export function buildDecisionDocument(input: ScanInput): DecisionDocument {
       annualizationWeeks: ANNUALIZATION_WEEKS,
     },
     defensibility: { perWorkflow, pilotMinimum: DEFENSIBILITY_PILOT_MINIMUM, automateMinimum: DEFENSIBILITY_AUTOMATE_MINIMUM },
+    reconciliation: reconcile(triage, perWorkflow),
     humanRegister,
     goNoGo: {
       rows: goNoGoRows,
@@ -130,7 +149,7 @@ export function buildDecisionDocument(input: ScanInput): DecisionDocument {
 function gatesFor(dimensions: readonly DimensionScore[]): string[] {
   const gates: string[] = [];
   for (const d of dimensions) {
-    if (d.score <= 2) {
+    if (d.score <= GATE_FLAG_MAX) {
       gates.push(`${DIMENSION_GATE[d.dimension]} (scored ${String(d.score)}/4)`);
     }
   }
@@ -138,6 +157,32 @@ function gatesFor(dimensions: readonly DimensionScore[]): string[] {
     gates.push("human spot-check on a sampled share of outputs, logged");
   }
   return gates;
+}
+
+/**
+ * Triage and the per-workflow calls measure different levels — the practice and
+ * its named workflows. When they disagree, the document says so in one stated
+ * sentence instead of letting the reader resolve the tension alone.
+ */
+function reconcile(triage: TriageVerdict, perWorkflow: readonly WorkflowDefensibility[]): Reconciliation {
+  const pilotReady = perWorkflow.filter((wf) => wf.verdict !== "keep-human");
+  if (triage.verdict === "fit" && pilotReady.length === 0 && perWorkflow.length > 0) {
+    return {
+      status: "practice-ready-workflows-not",
+      statement:
+        "the practice-level answers say the ground is ready, but none of the workflows you named clear the pilot bar — the gap is in the workflows, not the practice; the gates below name what each one is missing",
+    };
+  }
+  if (triage.verdict !== "fit" && pilotReady.length > 0) {
+    return {
+      status: "workflows-ready-practice-not",
+      statement: `the workflows you named score better than the practice-level answers suggest — before trusting the workflow calls, re-check the triage answers on rules and authority; a ${String(triage.verdict)} practice with an automatable workflow usually means one of the two readings is optimistic`,
+    };
+  }
+  return {
+    status: "aligned",
+    statement: `the practice-level verdict (${triage.verdict}) and the per-workflow calls agree`,
+  };
 }
 
 const DIMENSION_GATE: Record<DimensionScore["dimension"], string> = {
