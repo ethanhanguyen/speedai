@@ -21,5 +21,6 @@ ENV NODE_ENV=production \
     PORT=8080
 COPY --from=build /repo/apps/marketing/.next/standalone ./
 COPY --from=build /repo/apps/marketing/.next/static ./apps/marketing/.next/static
+COPY --from=build /repo/apps/marketing/public ./apps/marketing/public
 EXPOSE 8080
 CMD ["node", "apps/marketing/server.js"]

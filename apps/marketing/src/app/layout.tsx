@@ -60,6 +60,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }):
   return (
     <html lang="en">
       <body className="min-h-screen">
+        {/* AdSense root-domain verification + loader — no ad slots served yet. */}
+        <script
+          async
+          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4644024165685096"
+          crossOrigin="anonymous"
+        />
         <Header />
         <main>{children}</main>
         <SiteFooter />
