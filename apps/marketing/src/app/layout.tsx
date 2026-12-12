@@ -7,6 +7,7 @@ import Link from "next/link";
 import "./globals.css";
 
 const REPO = "https://github.com/ethanhanguyen/speedai";
+const TRAINING = "https://training.speedaitech.com";
 
 export const metadata: Metadata = {
   title: "Speed AI — production-ready AI, not demos",
@@ -33,6 +34,7 @@ function Header(): React.ReactElement {
           <a href="#standards" className="hover:text-zinc-100">Our standards</a>
           <a href="#proof" className="hover:text-zinc-100">Proof</a>
           <a href="#about" className="hover:text-zinc-100">About</a>
+          <a href={TRAINING} target="_blank" rel="noopener noreferrer" className="hover:text-zinc-100">Training</a>
           <a
             href={REPO}
             target="_blank"
@@ -104,6 +106,7 @@ function SiteFooter(): React.ReactElement {
               <li><a href="#standards" className="hover:text-zinc-100">Our standards</a></li>
               <li><a href="#proof" className="hover:text-zinc-100">Proof</a></li>
               <li><a href="#about" className="hover:text-zinc-100">About</a></li>
+              <li><a href={TRAINING} target="_blank" rel="noopener noreferrer" className="hover:text-zinc-100">Training courses</a></li>
             </ul>
           </div>
           <div>
