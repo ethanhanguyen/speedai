@@ -7,7 +7,9 @@ import Link from "next/link";
 import "./globals.css";
 
 const REPO = "https://github.com/ethanhanguyen/speedai";
+const MEDIUM = "https://medium.com/@ethanhanguyen";
 const ACADEMY = "https://academy.speedaitech.com";
+const CONTACT_EMAIL = "hoang@speedaitech.com";
 
 export const metadata: Metadata = {
   title: "Speed AI — production-ready AI, not demos",
@@ -35,6 +37,17 @@ function Header(): React.ReactElement {
           <a href="#proof" className="hover:text-zinc-100">Proof</a>
           <a href="#about" className="hover:text-zinc-100">About</a>
           <a href={ACADEMY} target="_blank" rel="noopener noreferrer" className="hover:text-zinc-100">Academy</a>
+          <a
+            href={MEDIUM}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1.5 rounded-md border border-zinc-700 px-3 py-1.5 text-zinc-200 hover:border-zinc-500"
+          >
+            <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true">
+              <path d="M13.54 12a6.8 6.8 0 0 1-6.77 6.82A6.8 6.8 0 0 1 0 12a6.8 6.8 0 0 1 6.77-6.82A6.8 6.8 0 0 1 13.54 12Zm7.42 0c0 3.54-1.51 6.42-3.38 6.42-1.87 0-3.39-2.88-3.39-6.42s1.52-6.42 3.39-6.42 3.38 2.88 3.38 6.42M24 12c0 3.17-.53 5.75-1.19 5.75-.66 0-1.19-2.58-1.19-5.75s.53-5.75 1.19-5.75S24 8.83 24 12Z" />
+            </svg>
+            Medium
+          </a>
           <a
             href={REPO}
             target="_blank"
@@ -146,8 +159,8 @@ function SiteFooter(): React.ReactElement {
             <p className="font-semibold text-zinc-200">Contact</p>
             <ul className="mt-3 space-y-2 text-zinc-400">
               <li>
-                <a href="mailto:ethan.hanguyen@gmail.com" className="hover:text-zinc-100">
-                  ethan.hanguyen@gmail.com
+                <a href={`mailto:${CONTACT_EMAIL}`} className="hover:text-zinc-100">
+                  {CONTACT_EMAIL}
                 </a>
               </li>
               <li>We reply within one business day.</li>
