@@ -1,6 +1,7 @@
 import { Reveal } from "./reveal";
 
 const LINKEDIN = "https://linkedin.com/in/hoanganh-nguyen";
+const MEDIUM = "https://medium.com/@ethanhanguyen";
 const REPO = "https://github.com/ethanhanguyen/speedai";
 
 // The founder band — slim, static, no effects beyond a soft reveal. Career
@@ -56,6 +57,14 @@ export function Founder(): React.ReactElement {
                 className="text-amber-400 underline underline-offset-4 hover:text-amber-300"
               >
                 LinkedIn
+              </a>
+              <a
+                href={MEDIUM}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-amber-400 underline underline-offset-4 hover:text-amber-300"
+              >
+                Medium — I write what shipped
               </a>
               <a
                 href={REPO}
